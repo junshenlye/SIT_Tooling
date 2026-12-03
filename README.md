@@ -53,7 +53,7 @@ npm test
 
 Replace the example date with a date inside RBS's booking window. The final two `find` arguments are duration in minutes and minimum seats. Use half-hour boundaries in Singapore time. After starting a new Codex chat, ask it to call `rbs_find_rooms` for the same request.
 
-For the widget, ask Codex to run `rbs_room_widget` for a broad window. Open the HTML link to adjust your desired start and duration and select a room. Changes within the fetched window use the same snapshot. To change the date or expand the window, run the tool with new inputs. The CLI prints the widget's local file path.
+For the widget, ask Codex to run `rbs_room_widget` for a broad window. Clients with MCP Apps support can show the interactive picker inline. Local clients also get an HTML link under `room-pickers/` in this checkout and a five-room preview in chat. Open the picker to see every verified window, then choose a start, duration, and room. Changes within the fetched window use the same snapshot. To change the date or expand the window, run the tool with new inputs. The CLI prints the widget's local file path.
 
 The default availability adapter is derived from `junshenlye/sit-rbs-homelab` at `4bbea479761ba166464ab18cbb95f3f46bd5efa7`. It uses Chrome for the portal's existing read requests and groups room schedules into batches of up to ten. The dedicated Chrome profile and local encrypted bundle handle session reuse. The agent receives connection status and room data.
 

@@ -3,3 +3,4 @@ node_modules/
 .sit-profile/
 .sit-npm-cache/
 rbs.local.json
+room-pickers/

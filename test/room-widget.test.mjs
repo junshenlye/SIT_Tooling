@@ -34,7 +34,7 @@ test('room picker filters the full selected interval without rerunning the scan'
     Option: function Option(label, value) { this.label = label; this.value = String(value); },
   });
   const roomLabels = () => getElementById('rooms').children.map(row => row.children[0].textContent);
-  assert.deepEqual(roomLabels(), ['E2-DR1']);
+  assert.deepEqual(roomLabels(), ['E2-DR1', 'E6-DR2']);
   assert.match(getElementById('coverage').textContent, /Unchecked: W3/);
   const duration = getElementById('duration');
   duration.value = '60';
@@ -54,4 +54,42 @@ test('portal data stays inside the widget data block', async () => {
     ] });
   assert.doesNotMatch(html, /<script>alert\(1\)/);
   assert.match(html, /\\u003c\/script>/);
+});
+
+test('the UI resource negotiates with its parent and reads a tool result without a local file', async () => {
+  const { widgetTemplate, pickerResponse } = await import('../src/room-widget.mjs');
+  const html = await widgetTemplate();
+  const script = html.match(/<script>\s*([\s\S]+?)<\/script>/)[1];
+  const sent = [];
+  const parent = { postMessage: msg => sent.push(msg) };
+  let receive;
+  const window = { parent, addEventListener: (_, handler) => { receive = handler; } };
+  const nodes = new Map();
+  function node() {
+    return { options: [], children: [], value: '', style: {}, classList: { add() {} },
+      add(item) { this.options.push(item); if (this.options.length === 1) this.value = item.value; },
+      replaceChildren() { this.options = []; this.children = []; }, append(...items) { this.children.push(...items); },
+      setAttribute() {}, addEventListener() {} };
+  }
+  const document = { documentElement: node(), body: node(), createElement: node, getElementById(id) {
+    if (!nodes.has(id)) nodes.set(id, node());
+    return nodes.get(id);
+  } };
+  document.getElementById('snapshot').textContent = 'null';
+  runInNewContext(script, { window, document, ResizeObserver: class { observe() {} },
+    Option: function Option(label, value) { this.label = label; this.value = String(value); } });
+  assert.equal(sent[0].method, 'ui/initialize');
+  const message = (msg, source = parent) => receive({ source, data: { jsonrpc: '2.0', ...msg } });
+  message({ id: 1, result: {} });
+  assert.equal(sent[1].method, 'ui/notifications/initialized');
+  const data = { date: '2026-12-05', start: '14:00', end: '18:00', checkedAt: '2026-12-03T18:00:00Z',
+    status: 'complete', unchecked: [], rooms: [{ room: 'E2-DR1', location: 'E2', capacity: 8,
+      windows: [{ start: '16:00', end: '17:00' }] }] };
+  const params = pickerResponse({ path: '/workspace/room-pickers/test.html' }, data);
+  assert.match(params.content[0].text, /E2-DR1 \| 8 \| 16:00–17:00/);
+  message({ method: 'ui/notifications/tool-result', params }, {});
+  assert.equal(nodes.has('rooms'), false);
+  message({ method: 'ui/notifications/tool-result', params });
+  assert.equal(nodes.get('count').textContent, '1 matching room');
+  assert.equal(nodes.get('rooms').children[0].children[0].textContent, 'E2-DR1');
 });

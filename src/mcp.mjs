@@ -5,7 +5,7 @@ import { TaskError } from './config.mjs';
 import { closeWarmBrowser, connect, keepBrowserWarm, saveSessionBundle, sessionRequest, sessionStatus } from './session.mjs';
 import { bookingPortal, findRooms, myBookings, rbsCatalog, searchRooms, snapshotRooms } from './rbs.mjs';
 import { availabilityQuery, fetchAvailability } from './availability.mjs';
-import { createRoomWidget } from './room-widget.mjs';
+import { createRoomWidget, pickerMime, pickerUri, widgetTemplate } from './room-widget.mjs';
 import { visualizeRooms } from './visualization.mjs';
 
 const server = new McpServer({ name: 'sit-tooling', version: '0.1.0' });
@@ -29,7 +29,9 @@ const visualizationResult = z.discriminatedUnion('status', [
 ]);
 let lastTask = Promise.resolve();
 
-function run(task, params, extra) {
+function run(task, params, extra, format = result => ({
+  content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result,
+})) {
   let step = 0;
   const progressToken = extra?._meta?.progressToken;
   const progress = async message => {
@@ -40,7 +42,7 @@ function run(task, params, extra) {
   const job = lastTask.then(async () => {
     try {
       const result = await sessionRequest.run({ signal: extra?.signal, progress }, () => task(params));
-      return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
+      return format(result);
     } catch (error) {
       const result = error instanceof TaskError ? { status: error.code, message: error.message } :
         { status: 'RBS_TASK_FAILED', message: 'The portal task could not complete. Inspect the authenticated view locally.' };
@@ -108,12 +110,17 @@ server.registerTool('rbs_visualize_rooms', {
   return { content: [{ type: 'text', text: result.markdown }], structuredContent: result };
 });
 
+server.registerResource('room-picker', pickerUri, { mimeType: pickerMime }, async () => ({
+  contents: [{ uri: pickerUri, mimeType: pickerMime, text: await widgetTemplate() }],
+}));
+
 server.registerTool('rbs_room_widget', {
+  _meta: { ui: { resourceUri: pickerUri }, 'openai/outputTemplate': pickerUri },
   description: 'Call once for a room picker. This call checks the session, restores it or waits for SIT sign-in when needed, saves it and runs the requested search. Users can change start time, duration, and building within the fetched window.',
   inputSchema: { ...windowSchema, min_capacity: z.number().int().nonnegative().optional() },
   annotations: { destructiveHint: false, openWorldHint: true },
 }, async (params, extra) => {
-  const response = await run(createRoomWidget, params, extra);
+  const response = await run(input => createRoomWidget(input, { mcp: true }), params, extra, result => result);
   if (response.isError) {
     const failure = response.structuredContent;
     if (failure.status !== 'BROWSER_START_FAILED') return response;
@@ -122,8 +129,7 @@ server.registerTool('rbs_room_widget', {
     return { ...response, structuredContent: { ...failure, local_command: command },
       content: [{ type: 'text', text: `${failure.message} To run this exact room search, open Terminal in SIT_Tooling and run ${command}` }] };
   }
-  const { path } = response.structuredContent;
-  return { ...response, content: [{ type: 'text', text: `[Open SIT Room Picker](sandbox:${path})` }] };
+  return response;
 });
 
 server.registerTool('rbs_booking_portal', {
