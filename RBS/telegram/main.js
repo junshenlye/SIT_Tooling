@@ -24,7 +24,7 @@ try {
   function encode({ photo, ...body }) {
     if (!photo) return { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
     const form = new FormData();
-    for (const [key, value] of Object.entries(body)) form.set(key, String(value));
+    for (const [key, value] of Object.entries(body)) form.set(key, typeof value === 'object' ? JSON.stringify(value) : String(value));
     form.set('photo', new Blob([photo], { type: 'image/png' }), 'rooms.png');
     return { body: form };
   }
@@ -47,6 +47,11 @@ try {
   const handle = createBot({ telegram, rbs, userId, report: error => console.error(error.message) });
   // Taps made while the bot was off are dropped, not replayed later.
   await telegram('deleteWebhook', { drop_pending_updates: true });
+  // Replaces the whole command list, so retired commands disappear from the menu.
+  await telegram('setMyCommands', { commands: [
+    { command: 'day', description: 'Find a free discussion room' },
+    { command: 'bookings', description: 'My upcoming bookings' },
+  ] });
   const { username } = await telegram('getMe', {});
   console.error(`Telegram bot running. Message @${username} in a private chat.`);
   let offset = 0;

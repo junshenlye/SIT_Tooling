@@ -1,11 +1,15 @@
-// Buttons only, no AI. Every step is carried in the button itself, so a restart loses nothing.
+// Buttons only, no AI: day -> picture of a building -> room -> start -> length.
+// Every step is carried in the button itself, so a restart loses nothing.
 import { ORIGIN, BOOKING_PATH, RbsError } from '../core/config.js';
+import { shortNames } from '../core/overview.js';
 import { clock, minutes, TIMEZONE, today } from '../core/time.js';
 
 const FIRST = 7 * 60;
 const LAST = 22 * 60;
-const END_OF_DAY = 23 * 60 + 30;
-const SHOWN = 8;
+const FRESH_MS = 5 * 60_000; // How long one reading of a day is reused while choosing.
+const LENGTHS = [[30, '30 min'], [60, '1 h'], [90, '1.5 h'], [120, '2 h']];
+const PERIODS = [['Morning', 0], ['Afternoon', 12 * 60], ['Evening', 17 * 60]];
+const MAX_ROOMS = 90; // Telegram refuses a keyboard of more than about 100 buttons.
 
 const MESSAGES = {
   LOGIN_BLOCKED: 'SIT sign-in is blocked. Check it on the server before unlocking.',
@@ -23,90 +27,159 @@ function nowMinutes(now) {
   }).format(now));
 }
 const nextHalfHour = now => Math.ceil(nowMinutes(now) / 30) * 30;
-const compact = total => clock(total).replace(':', '');
+const compact = time => time.replace(':', '');
+const asTime = value => `${value.slice(0, 2)}:${value.slice(2)}`;
 const spread = (buttons, width) => Array.from({ length: Math.ceil(buttons.length / width) },
   (_, row) => buttons.slice(row * width, (row + 1) * width));
 const button = (text, data) => ({ text, callback_data: data });
 const rbsLink = { text: 'Book in RBS', url: ORIGIN + BOOKING_PATH };
+const daysButton = button('« Days', 'menu');
 
 const dayLabel = date => new Intl.DateTimeFormat('en-GB', {
   weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC',
 }).format(new Date(`${date}T00:00:00Z`));
 
-const menu = () => ({ text: 'Discussion rooms', rows: [
-  [button('Free now (1h)', 'now'), button('Find a room', 'f')],
-  [button('Day overview', 'o'), button('My bookings', 'b')],
-] });
+// Would booking cells [at, at + count) strand a single free half hour against another booking?
+// ASSUMPTION: RBS refuses this. Its exact rule has not been observed, so such choices are marked, not hidden.
+const leavesGap = (cells, at, count) =>
+  (cells[at - 1] === 'free' && cells[at - 2] === 'taken') ||
+  (cells[at + count] === 'free' && cells[at + count + 1] === 'taken');
+
+function freeRanges(starts) {
+  const ranges = [];
+  for (const start of starts) {
+    const end = clock(minutes(start) + 30);
+    if (ranges.at(-1)?.[1] === start) ranges.at(-1)[1] = end;
+    else ranges.push([start, end]);
+  }
+  return ranges.map(range => range.join('–')).join(', ');
+}
 
 export function createBot({ telegram, rbs, userId, now = () => new Date(), report = () => {} }) {
-  function dates(kind = 'f') {
-    const start = Date.parse(`${today(now())}T00:00:00Z`);
-    const days = Array.from({ length: 7 }, (_, i) => new Date(start + i * 86_400_000).toISOString().slice(0, 10));
-    return { text: 'Which day?', rows: spread(days.map((date, i) =>
-      button(i ? dayLabel(date) : 'Today', `${kind}|${date}`)), 2) };
+  const readings = new Map(); // date -> { result, at }
+
+  const firstTime = date => date === today(now()) ? Math.max(FIRST, nextHalfHour(now())) : FIRST;
+  const fresh = date => {
+    const reading = readings.get(date);
+    return reading && now() - reading.at < FRESH_MS ? reading.result : undefined;
+  };
+
+  async function read(date) {
+    const cached = fresh(date);
+    if (cached) return cached;
+    const result = await rbs('overview', { date, from: clock(firstTime(date)), to: clock(LAST) });
+    if (result.status !== 'unverified') readings.set(date, { result, at: now() });
+    return result;
   }
 
-  function starts(date) {
-    const first = date === today(now()) ? Math.max(FIRST, nextHalfHour(now())) : FIRST;
-    const times = [];
-    for (let time = first; time < LAST; time += 30) times.push(button(clock(time), `f|${date}|${compact(time)}`));
-    return times.length ? { text: `${dayLabel(date)}: start time?`, rows: spread(times, 4) } :
-      { text: 'Too late for today.', rows: [[button('Another day', 'f')]] };
+  // Start times still ahead at which this room is free.
+  const freeStarts = (result, room) => result.starts.filter((start, i) =>
+    room.cells[i] === 'free' && minutes(start) >= firstTime(result.date));
+
+  function home() {
+    const first = Date.parse(`${today(now())}T00:00:00Z`);
+    const days = Array.from({ length: 7 }, (_, i) => new Date(first + i * 86_400_000).toISOString().slice(0, 10));
+    const buttons = days.map((date, i) => button(i ? dayLabel(date) : 'Today', `d|${date}`));
+    // After the last slot, today is not worth a button.
+    if (firstTime(days[0]) >= LAST) buttons.shift();
+    return { text: 'Find a discussion room. Which day?',
+      rows: [...spread(buttons, 3), [button('My bookings', 'my')]] };
   }
 
-  const asTime = value => `${value.slice(0, 2)}:${value.slice(2)}`;
-  const window = (date, start, length) =>
-    ({ date, from: asTime(start), to: clock(minutes(asTime(start)) + Number(length)) });
-
-  async function results(date, start, length, capacity) {
-    const query = { ...window(date, start, length), capacity: Number(capacity) };
-    const found = await rbs('find', query);
-    const head = `${dayLabel(date)} ${query.from}-${query.to}`;
-    const back = [button('Change', `f|${date}`), button('Menu', 'menu')];
-    if (found.status === 'unverified') {
-      return { text: `${head}\nCould not check any room. This does NOT mean they are all booked.`,
-        rows: [[rbsLink], back] };
+  // The picture of one building, with a button for each of its rooms that still has time.
+  async function day(date, wanted) {
+    if (firstTime(date) >= LAST) return { text: 'Too late for today.', rows: [[daysButton]] };
+    const result = await read(date);
+    if (!result.images?.length) {
+      return { text: `${dayLabel(date)}\nCould not check any room. This does NOT mean they are all booked.`,
+        rows: [[rbsLink], [daysButton]] };
     }
-    const lines = [head, found.rooms.length ? `${found.rooms.length} room(s) free` : 'No free room found.'];
-    if (found.status === 'partial') lines.push('Incomplete: some rooms could not be checked.');
-    if (found.rooms.length > SHOWN) lines.push(`Showing the first ${SHOWN}.`);
-    const rows = found.rooms.slice(0, SHOWN).map(room => [button(`${room.room} (${room.capacity ?? '?'} seats)`,
-      `r|${date}|${start}|${length}|${capacity}|${room.room}`)]);
-    return { text: lines.join('\n'), rows: [...rows, back] };
+    const open = building => result.rooms.filter(room => room.building === building &&
+      freeStarts(result, room).length);
+    const buildings = result.images.map(image => image.building);
+    const building = buildings.includes(wanted) ? wanted : buildings.find(name => open(name).length) ?? buildings[0];
+    const all = result.rooms.filter(room => room.building === building);
+    const names = shortNames(all);
+    const free = open(building);
+    const lines = [`${dayLabel(date)} · ${building}: ` +
+      (free.length ? `${free.length} of ${all.length} rooms have free time. Tap one.` : 'no free time.')];
+    if (result.status === 'partial') lines.push('Incomplete: some rooms or times could not be read.');
+    const tabs = buildings.length > 1 ? spread(buildings.map(name =>
+      button(name === building ? `• ${name} •` : name, `d|${date}|${name}`)), 5) : [];
+    const rooms = free.slice(0, MAX_ROOMS).map(room => button(names[all.indexOf(room)], `r|${date}|${room.room}`));
+    return {
+      photo: Buffer.from(result.images[buildings.indexOf(building)].image, 'base64'),
+      text: lines.join('\n'),
+      rows: [...tabs, ...spread(rooms, 4), [daysButton, button('Refresh', `u|${date}|${building}`), rbsLink]],
+    };
   }
 
-  // One picture of the whole day, to choose a room and time from.
-  async function dayOverview(date) {
-    const from = date === today(now()) ? Math.max(FIRST, nextHalfHour(now())) : FIRST;
-    const back = [button('Another day', 'o'), button('Menu', 'menu')];
-    if (from >= LAST) return { text: 'Too late for today.', rows: [back] };
-    const result = await rbs('overview', { date, from: clock(from), to: clock(LAST) });
-    const head = dayLabel(date);
-    if (!result.image) {
-      return { text: `${head}\nCould not check any room. This does NOT mean they are all booked.`,
-        rows: [[rbsLink], back] };
-    }
-    const warning = result.status === 'partial' ? '\nIncomplete: yellow cells could not be read.' : '';
-    return { photo: Buffer.from(result.image, 'base64'),
-      text: `${head}: ${result.free_rooms} of ${result.room_count} rooms have free time.${warning}`,
-      rows: [[button('Pick a time', `f|${date}`), rbsLink], back] };
+  // Looks the room up in the reading; `gone` is the screen to show if it is no longer there.
+  async function pick(date, code) {
+    const result = await read(date);
+    const room = result.rooms?.find(entry => entry.room === code);
+    const gone = { text: 'That is no longer free, or could not be read.',
+      rows: [[button('See the day', `d|${date}`), daysButton]] };
+    return { result, room, starts: room ? freeStarts(result, room) : [], gone };
   }
 
-  async function room(date, start, length, capacity, code) {
-    const from = asTime(start);
-    const until = clock(Math.max(LAST, minutes(from) + Number(length)));
-    const schedule = await rbs('schedule', { room: code, date, from, to: until });
-    const free = schedule.slots.filter(slot => slot.status === 'available').map(slot => slot.from);
-    return { text: `${schedule.room}, ${dayLabel(date)}\nFree half hours from ${from}:\n` +
-      `${free.join(', ') || 'none'}\n\nNot reserved until you book it in RBS.`,
-      rows: [[rbsLink], [button('Back', `f|${date}|${start}|${length}|${capacity}`), button('Menu', 'menu')]] };
+  const title = (room, date) => `${room.room} · ${room.capacity ?? '?'} seats\n${dayLabel(date)}`;
+
+  // Start times, one part of the day at a time so the keyboard stays small.
+  async function room(date, code, wanted) {
+    const { room, starts, gone } = await pick(date, code);
+    if (!starts.length) return gone;
+    const periods = PERIODS.map(([label, from], i) => ({ label, index: String(i),
+      starts: starts.filter(start => minutes(start) >= from && minutes(start) < (PERIODS[i + 1]?.[1] ?? LAST)),
+    })).filter(period => period.starts.length);
+    const shown = periods.find(period => period.index === wanted) ?? periods[0];
+    const tabs = periods.length > 1 ? [periods.map(period => button(
+      period === shown ? `• ${period.label} •` : period.label, `r|${date}|${code}|${period.index}`))] : [];
+    return {
+      text: `${title(room, date)}\nFree: ${freeRanges(starts)}\n\nStart time?`,
+      rows: [...tabs, ...spread(shown.starts.map(start => button(start, `t|${date}|${code}|${compact(start)}`)), 5),
+        [button('« Rooms', `d|${date}|${room.building}`), daysButton]],
+    };
   }
 
-  async function freeNow() {
-    const start = nextHalfHour(now());
-    const length = Math.min(60, END_OF_DAY - start);
-    if (length < 30) return { text: 'Too late for today.', rows: [[button('Another day', 'f')]] };
-    return results(today(now()), compact(start), String(length), '0');
+  // Lengths that fit in the free time from this start.
+  function fitting(result, room, start) {
+    const at = result.starts.indexOf(start);
+    return LENGTHS.filter(([length]) => {
+      const cells = room.cells.slice(at, at + length / 30);
+      return cells.length === length / 30 && cells.every(cell => cell === 'free');
+    }).map(([length, label]) => ({ length, label, gap: leavesGap(room.cells, at, length / 30) }));
+  }
+
+  const GAP_NOTE = '⚠ leaves a lone 30-minute gap, which RBS may refuse.';
+
+  async function lengths(date, code, value) {
+    const start = asTime(value);
+    const { result, room, starts, gone } = await pick(date, code);
+    if (!starts.includes(start)) return gone;
+    const choices = fitting(result, room, start);
+    return {
+      text: `${title(room, date)}, from ${start}\n\nHow long?` +
+        (choices.some(choice => choice.gap) ? `\n${GAP_NOTE}` : ''),
+      rows: [choices.map(choice => button(`${choice.gap ? '⚠ ' : ''}${choice.label}`,
+        `l|${date}|${code}|${value}|${choice.length}`)),
+      [button('« Times', `r|${date}|${code}`), daysButton]],
+    };
+  }
+
+  async function summary(date, code, value, length) {
+    const start = asTime(value);
+    const { result, room, starts, gone } = await pick(date, code);
+    const choice = starts.includes(start) &&
+      fitting(result, room, start).find(entry => entry.length === Number(length));
+    if (!choice) return gone;
+    const time = new Intl.DateTimeFormat('en-GB', { timeZone: TIMEZONE, hour: '2-digit', minute: '2-digit' })
+      .format(new Date(result.checked_at));
+    return {
+      text: `${title(room, date)}, ${start}–${clock(minutes(start) + choice.length)}\n\n` +
+        `Free when read at ${time}. NOT reserved yet: book it in RBS.` + (choice.gap ? `\n${GAP_NOTE}` : ''),
+      rows: [[rbsLink], [button('« Length', `t|${date}|${code}|${value}`), daysButton]],
+    };
   }
 
   async function bookings() {
@@ -114,37 +187,24 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     // Purpose and booking numbers are left out: chat messages are stored by Telegram.
     const lines = result.bookings.map(b => `${b.date} ${b.time}\n${b.room} (${b.status})`);
     if (result.more_pages) lines.push('More in RBS.');
-    return { text: lines.join('\n\n') || 'No upcoming bookings.', rows: [[button('Menu', 'menu')]] };
+    return { text: lines.join('\n\n') || 'No upcoming bookings.', rows: [[daysButton]] };
   }
 
   // Returns [needsRbs, screen builder].
   function route(data) {
-    const [kind, ...args] = data.split('|');
-    if (kind === 'now') return [true, freeNow];
-    if (kind === 'b') return [true, bookings];
-    if (kind === 'o') return args[0] ? [true, () => dayOverview(args[0])] : [false, () => dates('o')];
-    if (kind === 'r' && args.length === 5) return [true, () => room(...args)];
-    if (kind === 'f') {
-      const [date, start, length, capacity] = args;
-      if (!date) return [false, dates];
-      if (!start) return [false, () => starts(date)];
-      if (!length) {
-        return [false, () => ({ text: 'How long?', rows: [[['30 min', 30], ['1 hour', 60], ['2 hours', 120]]
-          .filter(([, mins]) => minutes(asTime(start)) + mins <= END_OF_DAY)
-          .map(([label, mins]) => button(label, `f|${date}|${start}|${mins}`))] })];
-      }
-      if (!capacity) {
-        return [false, () => ({ text: 'How many people?', rows: [[['Any', 0], ['4+', 4], ['6+', 6], ['8+', 8]]
-          .map(([label, size]) => button(label, `f|${date}|${start}|${length}|${size}`))] })];
-      }
-      return [true, () => results(date, start, length, capacity)];
+    const [kind, date, ...args] = data.split('|');
+    if (kind === 'my') return [true, bookings];
+    if (kind === 'u') {
+      readings.delete(date);
+      return [true, () => day(date, ...args)];
     }
-    return [false, menu];
+    const build = { d: day, r: room, t: lengths, l: summary }[kind];
+    return build && date ? [!fresh(date), () => build(date, ...args)] : [false, home];
   }
 
-  const markup = screen => ({ text: screen.text.slice(0, 4000), reply_markup: { inline_keyboard: screen.rows } });
+  const keyboard = screen => ({ inline_keyboard: screen.rows });
 
-  const latest = new Map(); // message_id -> the newest tap on it
+  let newest; // The newest tap or message; answers to older ones are discarded.
 
   return async function handle(update) {
     const press = update.callback_query;
@@ -167,35 +227,38 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     const chat_id = message.chat.id;
     if (press) await telegram('answerCallbackQuery', { callback_query_id: press.id }).catch(() => {});
     const command = update.message?.text?.trim().split(/[\s@]/)[0];
-    const data = press?.data ?? { '/now': 'now', '/find': 'f', '/day': 'o', '/bookings': 'b' }[command] ?? 'menu';
+    const data = press?.data ?? (command === '/bookings' ? 'my' : 'menu');
+    const turn = Symbol();
+    newest = turn;
     const [slow, build] = route(data);
 
-    let message_id = press ? message.message_id : undefined;
-    const turn = Symbol();
-    if (message_id) latest.set(message_id, turn);
-    // A newer tap owns the screen now, so a late answer is discarded.
-    const stale = () => message_id && latest.has(message_id) && latest.get(message_id) !== turn;
+    // The screen on display. A typed message starts a new one.
+    let current = press && { id: message.message_id, photo: Boolean(message.photo) };
+    // Keeps one screen in the chat: text is edited in place; a picture has to be sent anew.
     const show = async screen => {
-      if (stale()) return;
-      if (screen.photo) {
-        await telegram('sendPhoto', { chat_id, photo: screen.photo, caption: screen.text });
-      }
-      if (message_id) {
-        return telegram('editMessageText', { chat_id, message_id, ...markup(screen) }).catch(error => {
+      if (newest !== turn) return;
+      if (current && !current.photo && !screen.photo) {
+        return telegram('editMessageText', { chat_id, message_id: current.id,
+          text: screen.text.slice(0, 4000), reply_markup: keyboard(screen) }).catch(error => {
           if (!/message is not modified/i.test(error.message)) throw error;
         });
       }
-      const sent = await telegram('sendMessage', { chat_id, ...markup(screen) });
-      message_id = sent?.message_id;
-      if (message_id) latest.set(message_id, turn);
+      const sent = screen.photo ?
+        await telegram('sendPhoto', { chat_id, photo: screen.photo, caption: screen.text.slice(0, 1000),
+          reply_markup: keyboard(screen) }) :
+        await telegram('sendMessage', { chat_id, text: screen.text.slice(0, 4000), reply_markup: keyboard(screen) });
+      const old = current;
+      current = { id: sent?.message_id, photo: Boolean(screen.photo) };
+      // Telegram refuses to delete old messages; leaving one behind is harmless.
+      if (old) await telegram('deleteMessage', { chat_id, message_id: old.id }).catch(() => {});
     };
     try {
-      if (slow) await show({ text: 'Checking RBS...', rows: [] });
+      if (slow) await show({ text: 'Checking RBS, about 20 seconds...', rows: [] });
       await show(await build());
     } catch (error) {
       if (!(error instanceof RbsError)) report(error);
       await show({ text: MESSAGES[error.code] ?? 'Something went wrong. Use the website if it persists.',
-        rows: [[button('Menu', 'menu')]] }).catch(report);
+        rows: [[daysButton]] }).catch(report);
     }
   };
 }

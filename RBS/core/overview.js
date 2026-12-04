@@ -30,45 +30,67 @@ export async function readOverview(page, query) {
 
 const escape = value => String(value).replace(/[&<>"]/g, character => `&#${character.charCodeAt(0)};`);
 
-export function overviewHtml({ date, from, to, status, starts, rooms, checked_at: checkedAt }) {
+// "E2-03-07-DR209" -> "DR209" within a building's picture and buttons, unless two rooms would then look alike.
+export function shortNames(rooms) {
+  const last = room => room.room.split('-').at(-1);
+  return rooms.map(room => rooms.filter(other => last(other) === last(room)).length > 1 ? room.room : last(room));
+}
+
+// One building per picture: large enough to read on a phone without zooming.
+export function overviewHtml({ date, status, starts, rooms, checked_at: checkedAt }, building) {
   const time = new Intl.DateTimeFormat('en-GB', { timeZone: TIMEZONE, hour: '2-digit', minute: '2-digit' })
     .format(new Date(checkedAt));
   const day = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
     .format(new Date(`${date}T00:00:00Z`));
-  const head = starts.map(start => `<th>${start.endsWith(':00') ? start.slice(0, 2) : ''}</th>`).join('');
-  const body = rooms.map((room, index) => {
-    const divider = index && rooms[index - 1].building !== room.building ? ' class="new"' : '';
-    return `<tr${divider}><td class="name">${escape(room.room)} <small>${room.capacity ?? '?'}p</small></td>` +
-      room.cells.map(cell => `<td class="${cell}">${cell === 'unknown' ? '?' : ''}</td>`).join('') + '</tr>';
+  const hour = start => start.endsWith(':00') ? ' class="hour"' : '';
+  // An hour's label spans its two half hours.
+  const head = starts.map((start, index) => {
+    if (index && !start.endsWith(':00')) return '';
+    const span = start.endsWith(':00') && index + 1 < starts.length ? 2 : 1;
+    return `<th colspan="${span}">${start.endsWith(':00') ? start.slice(0, 2) : ''}</th>`;
   }).join('');
+  const shown = rooms.filter(room => room.building === building);
+  const names = shortNames(shown);
+  const body = shown.map((room, index) => `<tr><td class="name">${escape(names[index])}</td>` +
+    room.cells.map((cell, i) => `<td${hour(starts[i])}><b class="${cell}">${cell === 'unknown' ? '?' : ''}</b></td>`)
+      .join('') + '</tr>').join('');
   return `<!doctype html><meta charset="utf-8"><style>
-    body { margin: 0; padding: 12px; width: max-content; font: 13px/1.2 Arial, sans-serif; background: #fff; color: #111; }
-    h1 { font-size: 18px; margin: 0 0 4px; } p { margin: 0 0 8px; color: #555; }
-    table { border-collapse: collapse; } th { width: 30px; font-weight: normal; text-align: left; color: #555; }
-    td { border: 1px solid #fff; height: 20px; text-align: center; }
-    .name { text-align: left; white-space: nowrap; padding-right: 8px; border: 0; } small { color: #777; }
-    .free { background: #2e9e5b; } .taken { background: #d9534f; } .closed { background: #c8c8c8; }
-    .unknown { background: #ffd966; } tr.new td { border-top: 6px solid #fff; }
-    i { display: inline-block; width: 12px; height: 12px; margin: 0 4px 0 12px; vertical-align: -2px; }
+    body { margin: 0; padding: 28px; width: 944px; font: 24px/1 -apple-system, Arial, sans-serif;
+      background: #fff; color: #16181d; }
+    h1 { font-size: 40px; margin: 0 0 14px; } p { margin: 0 0 22px; color: #6b7280; }
+    table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+    col.name { width: 150px; } th { font-size: 20px; font-weight: 500; text-align: left; color: #6b7280;
+      padding: 0 0 8px 3px; }
+    td { padding: 3px 1px; } td.hour { padding-left: 4px; }
+    td.name { padding: 0; font-weight: 600; white-space: nowrap; overflow: hidden; font-size: 23px; }
+    b { display: block; height: 32px; border-radius: 4px; text-align: center; line-height: 32px; font-size: 18px; }
+    .free { background: #2fb56a; } .taken { background: #ee6c64; } .closed { background: #d7dae0; }
+    .unknown { background: #ffd35c; }
+    i { display: inline-block; width: 20px; height: 20px; border-radius: 4px; margin: 0 8px 0 22px;
+      vertical-align: -3px; }
   </style>
-  <h1>Discussion rooms, ${day}, ${from}-${to}</h1>
-  <p>Read ${time}${status === 'complete' ? '' : '. INCOMPLETE: some rooms or times could not be read'}
-    <i class="free"></i>free<i class="taken"></i>booked<i class="closed"></i>closed<i class="unknown"></i>not read</p>
-  <table><tr><th></th>${head}</tr>${body}</table>`;
+  <h1>${escape(building)} · ${day}</h1>
+  <p>Read ${time}<i class="free"></i>free<i class="taken"></i>booked<i class="closed"></i>closed` +
+    `${status === 'complete' ? '' : '<i class="unknown"></i>not read (incomplete)'}</p>
+  <table><colgroup><col class="name">${'<col>'.repeat(starts.length)}</colgroup>
+  <tr><th></th>${head}</tr>${body}</table>`;
 }
 
 // Draws in a second tab, which is closed again. The signed-in tab is left alone.
+// Returns the cells as well, so a client can offer times without reading RBS again.
 export async function overview(page, query) {
   const result = await readOverview(page, query);
-  const { rooms, starts, ...summary } = result;
-  if (result.status === 'unverified') return summary;
+  if (result.status === 'unverified') return { ...result, rooms: [], images: [] };
   const sheet = await page.context().newPage();
   try {
-    await sheet.setViewportSize({ width: 400, height: 300 }); // The picture grows to fit the table.
-    await sheet.setContent(overviewHtml(result), { timeout: 10_000 });
-    const png = await sheet.screenshot({ fullPage: true, timeout: 15_000 });
-    return { ...summary, room_count: rooms.length,
-      free_rooms: rooms.filter(room => room.cells.includes('free')).length, image: png.toString('base64') };
+    await sheet.setViewportSize({ width: 1000, height: 200 }); // The picture grows to fit the table.
+    const images = [];
+    for (const building of new Set(result.rooms.map(room => room.building))) {
+      await sheet.setContent(overviewHtml(result, building), { timeout: 10_000 });
+      const png = await sheet.screenshot({ fullPage: true, timeout: 15_000 });
+      images.push({ building, image: png.toString('base64') });
+    }
+    return { ...result, images };
   } finally {
     await sheet.close().catch(() => {});
   }

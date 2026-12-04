@@ -6,12 +6,19 @@ One rule: quick things are buttons, complex things go to the agent.
 
 | Goal | Taps | Path |
 | --- | ---: | --- |
-| Room right now | 1 | `Free now` -> list of rooms free for the next hour |
-| Room later | 5 | `Find` -> day -> start -> length -> people -> rooms |
-| Check a room | +1 | tap a room -> its free half hours -> `Book in RBS` |
+| Find a room | 4 | day -> room (on the picture's buttons) -> start -> length |
+| Another building or part of the day | +1 | tap its tab |
 | My bookings | 1 | `My bookings` |
 
-"Now" means from the next half hour. No step needs typing or a model.
+Commands: `/day` and `/bookings`. Anything else shows the day picker. No step needs typing or a model.
+
+- One picture per building, one row per room, one cell per half hour from 07:00 to 22:00. Green is free,
+  red is booked, grey is closed, yellow could not be read.
+- Only free rooms, start times and lengths are offered. One reading is reused for 5 minutes; `Refresh`
+  reads again. The last screen says when it was read and that nothing is reserved.
+- `⚠` marks a choice that leaves a lone 30-minute gap next to another booking. **This is an assumption**
+  about the RBS rule, so the choice is marked, not hidden.
+- Booking still happens on the RBS website.
 
 ## Laptop
 
@@ -24,7 +31,7 @@ One rule: quick things are buttons, complex things go to the agent.
 
 Call the server API. Never open RBS yourself: the server's queue is the only lock.
 
-`POST /v1/{status,login,logout,find,schedule,bookings,plan}` with `Authorization: Bearer <token>` and a JSON body.
+`POST /v1/{status,login,logout,find,schedule,overview,bookings,plan}` with `Authorization: Bearer <token>` and a JSON body.
 
 ## Failure screens
 
@@ -51,9 +58,3 @@ Then booking should follow these rules:
 4. **Never retry a booking.** If the outcome is unclear, say so and check the bookings list.
 5. **Report success only** once the booking appears in that list.
 6. The existing read tasks are repeated after re-login; a booking must not go through that path.
-
-## Day overview
-
-Phone: **Day overview** (or `/day`), pick a day, get one picture of every bookable discussion room from 07:00
-to 22:00. Green is free, red is booked, grey is closed, yellow could not be read. It is a snapshot: the time
-it was read is printed on it. Booking still happens on the RBS website.

@@ -15,9 +15,17 @@ import { fakeSit } from './helpers/fake-sit.js';
 
 const owner = 111;
 const now = () => new Date('2026-12-05T06:05:00Z'); // 14:05 in Singapore
-const found = { status: 'complete', rooms: [{ room: 'W3-06-07-DR09', capacity: 8 }] };
+// 07:00 to 22:00. DR303 is booked 15:00-16:00; the E2 room is booked all day.
+const starts = Array.from({ length: 30 }, (_, i) =>
+  `${String(7 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
+const room = (name, cell) => ({ room: name, building: name.split('-')[0], capacity: 8, cells: starts.map(cell) });
+const reading = date => ({ status: 'complete', date, starts, checked_at: '2026-12-05T06:05:00Z',
+  rooms: [room('E2-03-07-DR209', () => 'taken'),
+    room('E6-04-05-DR303', start => start === '15:00' || start === '15:30' ? 'taken' : 'free')],
+  images: [{ building: 'E2', image: 'ZTI=' }, { building: 'E6', image: 'ZTY=' }] });
+const overviews = async (route, body) => reading(body.date);
 
-function setup(rbs = async () => found) {
+function setup(rbs = overviews) {
   const sent = [];
   const calls = [];
   const telegram = async (method, body) => { sent.push({ method, ...body }); return { message_id: 7 }; };
@@ -26,8 +34,8 @@ function setup(rbs = async () => found) {
     rbs: async (route, body) => { calls.push([route, body]); return rbs(route, body); } });
   const say = (text, from = owner, type = 'private') =>
     handle({ message: { text, from: { id: from }, chat: { id: from, type } } });
-  const tap = data => handle({ callback_query: { id: 'q', data, from: { id: owner },
-    message: { message_id: 7, chat: { id: owner, type: 'private' } } } });
+  const tap = (data, photo) => handle({ callback_query: { id: 'q', data, from: { id: owner },
+    message: { message_id: 7, photo, chat: { id: owner, type: 'private' } } } });
   const last = () => sent.at(-1);
   const buttons = () => last().reply_markup.inline_keyboard.flat();
   return { sent, calls, reports, say, tap, last, buttons };
@@ -35,8 +43,8 @@ function setup(rbs = async () => found) {
 
 test('never replies to strangers, and says why on the console', async () => {
   const bot = setup();
-  await bot.say('/now', 222);
-  await bot.say('/now', 222, 'group');
+  await bot.say('/day', 222);
+  await bot.say('/day', 222, 'group');
   assert.equal(bot.sent.length + bot.calls.length, 0);
   assert.match(bot.reports[0], /222.*TELEGRAM_USER_ID/);
 });
@@ -44,57 +52,85 @@ test('never replies to strangers, and says why on the console', async () => {
 test('tells the owner to use a private chat, without touching RBS from a group', async () => {
   const bot = setup();
   await bot.say('hello', owner, 'group');
-  await bot.say('/now', owner, 'group');
+  await bot.say('/day', owner, 'group');
   assert.equal(bot.calls.length, 0);
   assert.equal(bot.sent.length, 1);
   assert.match(bot.last().text, /private chat/);
 });
 
-test('the day overview is sent as a picture', async () => {
-  const bot = setup(async () => ({ status: 'complete', room_count: 40, free_rooms: 12,
-    image: Buffer.from('png').toString('base64') }));
-  await bot.tap('o|2026-12-06');
-  assert.deepEqual(bot.calls, [['overview', { date: '2026-12-06', from: '07:00', to: '22:00' }]]);
-  const photo = bot.sent.find(entry => entry.method === 'sendPhoto');
-  assert.match(photo.caption, /12 of 40/);
-  assert.ok(Buffer.isBuffer(photo.photo));
-});
-
-test('free now starts at the next half hour, never one already under way', async () => {
+test('retired commands just show the day picker, without touching RBS', async () => {
   const bot = setup();
-  await bot.say('/now');
-  assert.deepEqual(bot.calls, [['find', { date: '2026-12-05', from: '14:30', to: '15:30', capacity: 0 }]]);
-  assert.match(bot.last().text, /1 room\(s\) free/);
+  for (const command of ['/start', '/day', '/find', '/now']) {
+    await bot.say(command);
+    assert.match(bot.last().text, /Which day/);
+  }
+  assert.equal(bot.calls.length, 0);
 });
 
-test('five taps reach a search, with every button within the Telegram limit', async () => {
-  const bot = setup(async route => route === 'find' ? found :
-    { room: 'W3-06-07-DR09', slots: [{ from: '15:00', status: 'available' }] });
-  await bot.say('/find');
+test('day, room, start and length lead to a summary, reading RBS once', async () => {
+  const bot = setup();
   const seen = [];
-  for (const pick of [1, 0, 1, 2, 0]) {
-    const choice = bot.buttons()[pick];
-    seen.push(choice.callback_data);
-    await bot.tap(choice.callback_data);
-  }
-  assert.deepEqual(bot.calls[0], ['find', { date: '2026-12-06', from: '07:00', to: '08:00', capacity: 6 }]);
-  assert.equal(bot.calls[1][0], 'schedule');
-  assert.match(bot.last().text, /Not reserved/);
+  const press = async (label, photo) => {
+    const choice = bot.buttons().find(entry => entry.text === label);
+    assert.ok(choice, `no button "${label}"`);
+    seen.push(...bot.buttons().map(entry => entry.callback_data ?? ''));
+    await bot.tap(choice.callback_data, photo);
+  };
+  await bot.say('/day');
+  await press('Sun 6 Dec');
+  const picture = bot.sent.findLast(entry => entry.method === 'sendPhoto');
+  // The first building with free time is shown; only its free rooms get buttons.
+  assert.equal(picture.photo.toString(), 'e6');
+  assert.match(picture.caption, /E6: 1 of 1 rooms/);
+  assert.ok(!bot.sent.some(entry => entry.reply_markup?.inline_keyboard.flat().some(b => b.text === 'DR209')));
+  const rooms = picture.reply_markup.inline_keyboard.flat();
+  await bot.tap(rooms.find(entry => entry.text === 'DR303').callback_data, [{}]);
+  assert.equal(bot.sent.at(-1).method, 'deleteMessage', 'the picture is replaced, not left behind');
+  const screen = () => bot.sent.findLast(entry => entry.text);
+  assert.match(screen().text, /Free: 07:00–15:00, 16:00–22:00/);
+  const times = screen().reply_markup.inline_keyboard;
+  assert.ok(times.length <= 4 && times.flat().length <= 15, 'one part of the day at a time');
+  await bot.tap(`r|2026-12-06|E6-04-05-DR303|1`);
+  await bot.tap(`t|2026-12-06|E6-04-05-DR303|1330`);
+  // 13:30 + 1 h would strand 14:30-15:00 before the booking.
+  assert.deepEqual(bot.buttons().slice(0, 3).map(entry => entry.text), ['30 min', '⚠ 1 h', '1.5 h']);
+  assert.match(bot.last().text, /may refuse/);
+  await press('1.5 h');
+  assert.match(bot.last().text, /13:30–15:00[^]*NOT reserved/);
+  assert.deepEqual(bot.calls, [['overview', { date: '2026-12-06', from: '07:00', to: '22:00' }]]);
   assert.ok(seen.every(data => Buffer.byteLength(data) <= 64));
 });
 
-test('does not offer times already passed today', async () => {
+test('a length never runs into a booking, and a booked time is refused', async () => {
   const bot = setup();
-  await bot.tap('f|2026-12-05');
-  assert.equal(bot.buttons()[0].text, '14:30');
+  await bot.tap('t|2026-12-06|E6-04-05-DR303|1430');
+  assert.deepEqual(bot.buttons().slice(0, -2).map(entry => entry.text), ['30 min']);
+  await bot.tap('l|2026-12-06|E6-04-05-DR303|1430|60');
+  assert.match(bot.last().text, /no longer free/);
 });
 
-test('says when an answer is incomplete or RBS cannot be reached', async () => {
-  const unverified = setup(async () => ({ status: 'unverified', rooms: [] }));
-  await unverified.say('/now');
+test('refresh reads RBS again', async () => {
+  const bot = setup();
+  await bot.tap('d|2026-12-06');
+  await bot.tap('d|2026-12-06|E2');
+  assert.equal(bot.calls.length, 1);
+  await bot.tap('u|2026-12-06|E2');
+  assert.equal(bot.calls.length, 2);
+});
+
+test('today is read from the next half hour and offers no passed times', async () => {
+  const bot = setup();
+  await bot.tap('r|2026-12-05|E6-04-05-DR303');
+  assert.deepEqual(bot.calls[0][1], { date: '2026-12-05', from: '14:30', to: '22:00' });
+  assert.match(bot.last().text, /Free: 14:30–15:00, 16:00–22:00/);
+});
+
+test('says when nothing could be checked or sign-in is blocked', async () => {
+  const unverified = setup(async () => ({ status: 'unverified', rooms: [], images: [] }));
+  await unverified.tap('d|2026-12-06');
   assert.match(unverified.last().text, /does NOT mean/);
   const down = setup(async () => { throw new RbsError('LOGIN_BLOCKED', 'x'); });
-  await down.say('/now');
+  await down.tap('my');
   assert.match(down.last().text, /blocked/);
 });
 
@@ -107,7 +143,7 @@ test('booking capture hides identifying values and keeps the shape', () => {
 
 test('tapping the same menu twice is not an error', async () => {
   const sent = [];
-  const handle = createBot({ userId: owner, rbs: async () => found, telegram: async (method, body) => {
+  const handle = createBot({ userId: owner, rbs: overviews, telegram: async (method, body) => {
     if (method === 'editMessageText' && sent.includes(body.text)) throw new Error('message is not modified');
     sent.push(body.text);
   } });
@@ -121,12 +157,12 @@ test('tapping the same menu twice is not an error', async () => {
 test('a late answer does not replace the screen the user moved to', async () => {
   let release;
   const bot = setup(() => new Promise(resolve => { release = resolve; }));
-  const first = bot.tap('b');
+  const first = bot.tap('my');
   await new Promise(resolve => setImmediate(resolve));
   await bot.tap('menu');
   release({ bookings: [] });
   await first;
-  assert.equal(bot.last().text, 'Discussion rooms');
+  assert.match(bot.last().text, /Which day/);
 });
 
 test('a slow server is reported as a timeout, not as unreachable', async t => {
@@ -147,7 +183,11 @@ test('the bot drives a real server and browser against the fake SIT', async t =>
   t.after(async () => { server.close(); await session.close(); await rm(directory, { recursive: true, force: true }); });
   const bot = setup(createClient({ url: `http://127.0.0.1:${server.address().port}`, token }));
   const day = today(new Date(Date.now() + 2 * 86_400_000));
-  await bot.tap(`f|${day}|1400|60|0`);
-  assert.match(bot.last().text, /2 room\(s\) free/);
+  await bot.tap(`d|${day}`);
+  const picture = bot.sent.findLast(entry => entry.method === 'sendPhoto');
+  assert.equal(picture.photo.subarray(1, 4).toString(), 'PNG');
+  assert.match(picture.caption, /E2: 2 of 2 rooms/);
+  await bot.tap(picture.reply_markup.inline_keyboard.flat()[0].callback_data, [{}]);
+  assert.match(bot.sent.findLast(entry => entry.text).text, /Free: 14:00–15:00/);
   assert.equal(sit.state.passwords, 1);
 });
