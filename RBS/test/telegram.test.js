@@ -50,6 +50,16 @@ test('tells the owner to use a private chat, without touching RBS from a group',
   assert.match(bot.last().text, /private chat/);
 });
 
+test('the day overview is sent as a picture', async () => {
+  const bot = setup(async () => ({ status: 'complete', room_count: 40, free_rooms: 12,
+    image: Buffer.from('png').toString('base64') }));
+  await bot.tap('o|2026-12-06');
+  assert.deepEqual(bot.calls, [['overview', { date: '2026-12-06', from: '07:00', to: '22:00' }]]);
+  const photo = bot.sent.find(entry => entry.method === 'sendPhoto');
+  assert.match(photo.caption, /12 of 40/);
+  assert.ok(Buffer.isBuffer(photo.photo));
+});
+
 test('free now starts at the next half hour, never one already under way', async () => {
   const bot = setup();
   await bot.say('/now');

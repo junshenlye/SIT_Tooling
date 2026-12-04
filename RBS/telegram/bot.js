@@ -34,15 +34,16 @@ const dayLabel = date => new Intl.DateTimeFormat('en-GB', {
 }).format(new Date(`${date}T00:00:00Z`));
 
 const menu = () => ({ text: 'Discussion rooms', rows: [
-  [button('Free now (1h)', 'now'), button('Find a room', 'f')], [button('My bookings', 'b')],
+  [button('Free now (1h)', 'now'), button('Find a room', 'f')],
+  [button('Day overview', 'o'), button('My bookings', 'b')],
 ] });
 
 export function createBot({ telegram, rbs, userId, now = () => new Date(), report = () => {} }) {
-  function dates() {
+  function dates(kind = 'f') {
     const start = Date.parse(`${today(now())}T00:00:00Z`);
     const days = Array.from({ length: 7 }, (_, i) => new Date(start + i * 86_400_000).toISOString().slice(0, 10));
     return { text: 'Which day?', rows: spread(days.map((date, i) =>
-      button(i ? dayLabel(date) : 'Today', `f|${date}`)), 2) };
+      button(i ? dayLabel(date) : 'Today', `${kind}|${date}`)), 2) };
   }
 
   function starts(date) {
@@ -72,6 +73,23 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     const rows = found.rooms.slice(0, SHOWN).map(room => [button(`${room.room} (${room.capacity ?? '?'} seats)`,
       `r|${date}|${start}|${length}|${capacity}|${room.room}`)]);
     return { text: lines.join('\n'), rows: [...rows, back] };
+  }
+
+  // One picture of the whole day, to choose a room and time from.
+  async function dayOverview(date) {
+    const from = date === today(now()) ? Math.max(FIRST, nextHalfHour(now())) : FIRST;
+    const back = [button('Another day', 'o'), button('Menu', 'menu')];
+    if (from >= LAST) return { text: 'Too late for today.', rows: [back] };
+    const result = await rbs('overview', { date, from: clock(from), to: clock(LAST) });
+    const head = dayLabel(date);
+    if (!result.image) {
+      return { text: `${head}\nCould not check any room. This does NOT mean they are all booked.`,
+        rows: [[rbsLink], back] };
+    }
+    const warning = result.status === 'partial' ? '\nIncomplete: yellow cells could not be read.' : '';
+    return { photo: Buffer.from(result.image, 'base64'),
+      text: `${head}: ${result.free_rooms} of ${result.room_count} rooms have free time.${warning}`,
+      rows: [[button('Pick a time', `f|${date}`), rbsLink], back] };
   }
 
   async function room(date, start, length, capacity, code) {
@@ -104,6 +122,7 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     const [kind, ...args] = data.split('|');
     if (kind === 'now') return [true, freeNow];
     if (kind === 'b') return [true, bookings];
+    if (kind === 'o') return args[0] ? [true, () => dayOverview(args[0])] : [false, () => dates('o')];
     if (kind === 'r' && args.length === 5) return [true, () => room(...args)];
     if (kind === 'f') {
       const [date, start, length, capacity] = args;
@@ -148,16 +167,20 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     const chat_id = message.chat.id;
     if (press) await telegram('answerCallbackQuery', { callback_query_id: press.id }).catch(() => {});
     const command = update.message?.text?.trim().split(/[\s@]/)[0];
-    const data = press?.data ?? { '/now': 'now', '/find': 'f', '/bookings': 'b' }[command] ?? 'menu';
+    const data = press?.data ?? { '/now': 'now', '/find': 'f', '/day': 'o', '/bookings': 'b' }[command] ?? 'menu';
     const [slow, build] = route(data);
 
     let message_id = press ? message.message_id : undefined;
     const turn = Symbol();
     if (message_id) latest.set(message_id, turn);
+    // A newer tap owns the screen now, so a late answer is discarded.
+    const stale = () => message_id && latest.has(message_id) && latest.get(message_id) !== turn;
     const show = async screen => {
+      if (stale()) return;
+      if (screen.photo) {
+        await telegram('sendPhoto', { chat_id, photo: screen.photo, caption: screen.text });
+      }
       if (message_id) {
-        // A newer tap owns the screen now, so a late answer is discarded.
-        if (latest.has(message_id) && latest.get(message_id) !== turn) return;
         return telegram('editMessageText', { chat_id, message_id, ...markup(screen) }).catch(error => {
           if (!/message is not modified/i.test(error.message)) throw error;
         });

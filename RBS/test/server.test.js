@@ -47,6 +47,13 @@ test('signs in once, then finds rooms', async () => {
   assert.equal(sit.state.passwords, 1);
 });
 
+test('draws a day overview, and marks half hours it could not read', async () => {
+  const result = await call('overview', { date });
+  assert.equal(result.status, 'partial');
+  assert.equal(result.room_count, 2);
+  assert.equal(Buffer.from(result.image, 'base64').subarray(1, 4).toString(), 'PNG');
+});
+
 test('reuses the saved cookies after the browser restarts, without the password', async () => {
   await session.close();
   assert.equal((await call('status')).status, 'signed_in');
