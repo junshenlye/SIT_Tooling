@@ -205,6 +205,7 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
   const keyboard = screen => ({ inline_keyboard: screen.rows });
 
   let newest; // The newest tap or message; answers to older ones are discarded.
+  let newestOn; // The message that tap was on, if it was a tap.
 
   return async function handle(update) {
     const press = update.callback_query;
@@ -230,6 +231,7 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     const data = press?.data ?? (command === '/bookings' ? 'my' : 'menu');
     const turn = Symbol();
     newest = turn;
+    newestOn = press && message.message_id;
     const [slow, build] = route(data);
 
     // The screen on display. A typed message starts a new one.
@@ -255,6 +257,10 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     try {
       if (slow) await show({ text: 'Checking RBS, about 20 seconds...', rows: [] });
       await show(await build());
+      // Overtaken while waiting: remove "Checking RBS...", unless the newer tap is using that message.
+      if (slow && newest !== turn && current?.id && current.id !== newestOn) {
+        await telegram('deleteMessage', { chat_id, message_id: current.id }).catch(() => {});
+      }
     } catch (error) {
       if (!(error instanceof RbsError)) report(error);
       await show({ text: MESSAGES[error.code] ?? 'Something went wrong. Use the website if it persists.',

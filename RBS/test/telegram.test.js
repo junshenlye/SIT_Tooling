@@ -165,6 +165,18 @@ test('a late answer does not replace the screen the user moved to', async () => 
   assert.match(bot.last().text, /Which day/);
 });
 
+test('a command sent during a search leaves no "Checking RBS" message behind', async () => {
+  let release;
+  const bot = setup(() => new Promise(resolve => { release = resolve; }));
+  const first = bot.say('/bookings');
+  await new Promise(resolve => setImmediate(resolve));
+  await bot.say('/day');
+  release({ bookings: [] });
+  await first;
+  assert.equal(bot.last().method, 'deleteMessage');
+  assert.equal(bot.sent.filter(entry => entry.method === 'deleteMessage').length, 1);
+});
+
 test('a slow server is reported as a timeout, not as unreachable', async t => {
   t.mock.method(globalThis, 'fetch', async () => { throw new DOMException('slow', 'TimeoutError'); });
   const call = createClient({ url: 'http://127.0.0.1:1', token: 'x' });
