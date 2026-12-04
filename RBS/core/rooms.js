@@ -13,6 +13,9 @@ export function findQuery({ date, from, to, duration, capacity = 0, buildings },
     throw new RbsError('INVALID_DURATION', 'Duration must be a multiple of 30 minutes that fits in the time range.');
   }
   if (!Number.isInteger(capacity) || capacity < 0) throw new RbsError('INVALID_CAPACITY', 'Capacity must be 0 or more.');
+  if (buildings !== undefined && (!Array.isArray(buildings) || buildings.length > 32)) {
+    throw new RbsError('INVALID_BUILDING', 'Give up to 32 building names.');
+  }
   return { date, from, to, duration: length, capacity, buildings: buildings?.map(text).filter(Boolean) };
 }
 

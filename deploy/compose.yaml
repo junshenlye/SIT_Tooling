@@ -1,16 +1,21 @@
-# Run on demand through deploy/rbs.sh. No ports are opened.
+# Managed through deploy/rbs.sh. The API is published on the server's loopback only.
 name: sit-tooling
 services:
-  rbs:
+  server:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
     image: sit-rbs:local
+    restart: unless-stopped
     user: "${RBS_UID:-1000}:${RBS_GID:-1000}"
     init: true
     ipc: host
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+    environment:
+      RBS_HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:8787:8787"
     volumes:
       - ../.env:/run/secrets/sit.env:ro
       - ./data:/data

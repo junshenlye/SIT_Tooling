@@ -1,4 +1,5 @@
+# The server address and token come from ~/.config/sit-rbs/client.env
 [mcp_servers.sit_rbs]
-command = "ssh"
-args = ["-T", "homelab", "/path/to/SIT_Tooling/deploy/rbs.sh", "mcp"]
+command = "node"
+args = ["/path/to/SIT_Tooling/RBS/mcp/server.js"]
 tool_timeout_sec = 300

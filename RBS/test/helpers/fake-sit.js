@@ -1,0 +1,51 @@
+// A stand-in for SIT sign-in and RBS. Every browser request is answered here; nothing leaves the machine.
+import { LOGIN_HOST, ORIGIN } from '../../core/config.js';
+
+export function fakeSit({ rooms = ['a', 'b'] } = {}) {
+  const state = { passwords: 0, searches: 0, valid: new Set(), delay: 0, active: 0, overlap: 0 };
+  const login = `https://${LOGIN_HOST}/adfs/ls/`;
+
+  async function prepare(context) {
+    await context.route('**/*', async route => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const html = (body, headers) => route.fulfill({ contentType: 'text/html', body, headers });
+      const go = target => html(`<script>location.replace('${target}')</script>`);
+      if (url.hostname === LOGIN_HOST) {
+        if (request.method() !== 'POST') {
+          return html(`<form method="post" action="${login}"><input id="userNameInput" name="u">
+            <input id="passwordInput" name="p" type="password"><button id="submitButton">Sign in</button></form>`);
+        }
+        state.passwords++;
+        return go(`${ORIGIN}/signed-in?ticket=${state.passwords}`);
+      }
+      if (url.pathname === '/signed-in') {
+        const ticket = `t${url.searchParams.get('ticket')}`;
+        state.valid.add(ticket);
+        await context.addCookies([{ name: '.AspNet.Cookies', value: ticket, url: ORIGIN }]);
+        return html('home');
+      }
+      const cookie = (await context.cookies(ORIGIN)).find(item => item.name === '.AspNet.Cookies');
+      const signedIn = state.valid.has(cookie?.value);
+      if (url.pathname === '/SRB001/SRB001Page') {
+        return signedIn ? html('<input type="hidden" name="__RequestVerificationToken" value="x">') : go(login);
+      }
+      if (url.pathname === '/') return signedIn ? html('home') : go(login);
+      if (!signedIn) return route.fulfill({ status: 401, body: '' });
+      if (url.pathname === '/SRB001/SearchSRB001List') {
+        state.searches++;
+        state.overlap = Math.max(state.overlap, ++state.active);
+        await new Promise(resolve => setTimeout(resolve, state.delay));
+        state.active--;
+        return route.fulfill({ json: rooms.map(id => ({ RSRC_ID: id, RSRC_NAME: `E2-01-01-DR${id}`,
+          CAPACITY: 6, IS_PERMITTED: true, IS_BOOKABLE: true })) });
+      }
+      if (url.pathname === '/MRB002/ResourceReload') {
+        return html(rooms.flatMap(id => ['14:00', '14:30'].map(slot =>
+          `<div data-rsrcid="${id}" data-slot="${slot}" data-slotstatus="1"></div>`)).join(''));
+      }
+      return route.fulfill({ json: [] });
+    });
+  }
+  return { state, prepare, expireAll: () => state.valid.clear() };
+}

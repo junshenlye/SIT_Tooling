@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One command for the homelab:  deploy/rbs.sh build | mcp | <any rbs command>
+# On the homelab:  deploy/rbs.sh up | down | logs | <any rbs command>
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -9,7 +9,8 @@ mkdir -p deploy/data && chmod 700 deploy/data
 compose=(docker compose -f deploy/compose.yaml)
 
 case "${1:-}" in
-  build) "${compose[@]}" build ;;
-  mcp)   exec "${compose[@]}" run --rm -T rbs node mcp/server.js ;;
-  *)     exec "${compose[@]}" run --rm -T rbs node cli/rbs.js "$@" ;;
+  up)    "${compose[@]}" up -d --build ;;
+  down)  "${compose[@]}" down ;;
+  logs)  "${compose[@]}" logs --tail 100 ;;
+  *)     exec "${compose[@]}" exec -T server node cli/rbs.js "$@" ;;
 esac

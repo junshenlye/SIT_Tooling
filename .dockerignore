@@ -2,5 +2,6 @@
 !RBS/package.json
 !RBS/package-lock.json
 !RBS/core
+!RBS/server
+!RBS/client
 !RBS/cli
-!RBS/mcp

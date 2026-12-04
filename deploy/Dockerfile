@@ -4,8 +4,9 @@ WORKDIR /app/RBS
 COPY RBS/package.json RBS/package-lock.json ./
 RUN npm ci --omit=dev
 COPY RBS/core core
+COPY RBS/server server
+COPY RBS/client client
 COPY RBS/cli cli
-COPY RBS/mcp mcp
 ENV RBS_BROWSER=bundled RBS_ENV_FILE=/run/secrets/sit.env RBS_DATA_DIR=/data HOME=/tmp
 USER pwuser
-CMD ["node", "cli/rbs.js", "--help"]
+CMD ["node", "server/main.js"]

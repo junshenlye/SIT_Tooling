@@ -8,18 +8,22 @@ import { BLOCK_FILE, ENV_FILE, LOGIN_HOST, ORIGIN, RbsError } from './config.js'
 const COOLDOWN = 15 * 60 * 1000;
 
 // Read straight from the file so the password never enters the environment Chrome inherits.
-export async function loadCredentials(file = ENV_FILE) {
+export async function readEnvFile(file) {
   let info;
   try {
     info = await stat(file);
   } catch (error) {
-    if (error.code === 'ENOENT') return null;
+    if (error.code === 'ENOENT') return {};
     throw new RbsError('BAD_ENV_FILE', 'The .env file could not be read.');
   }
   if (process.platform !== 'win32' && info.mode & 0o077) {
     throw new RbsError('BAD_ENV_FILE', 'Other users can read .env. Run: chmod 600 .env');
   }
-  const { SIT_USERNAME: username, SIT_PASSWORD: password } = parseEnv(await readFile(file, 'utf8'));
+  return parseEnv(await readFile(file, 'utf8'));
+}
+
+export async function loadCredentials(file = ENV_FILE) {
+  const { SIT_USERNAME: username, SIT_PASSWORD: password } = await readEnvFile(file);
   return username && password ? { username, password } : null;
 }
 

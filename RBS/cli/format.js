@@ -24,5 +24,10 @@ export function format(command, result) {
     if (result.more_pages) lines.push('More bookings exist on further pages in RBS.');
     return lines.join('\n');
   }
+  if (command === 'plan') {
+    return [...result.results.map(item => item.error ?
+      `${item.request.date} ${item.request.from}-${item.request.to}: ${item.error}` : format('find', item)),
+    'Nothing was booked.'].join('\n\n');
+  }
   return [result.status, result.note].filter(Boolean).join(': ');
 }

@@ -3,15 +3,15 @@
 Needs Docker with Compose. Run from the repository root on the server.
 
     cp .env.example .env && chmod 600 .env    # then edit it on the server
-    deploy/rbs.sh build
+    deploy/rbs.sh up
     deploy/rbs.sh login
     deploy/rbs.sh find <date> <from> <to> --capacity 4
 
-Nothing listens on the network. Reach it from your other devices over SSH:
+The API listens on the server's `127.0.0.1:8787` only. From your laptop:
 
-    ssh homelab /path/to/SIT_Tooling/deploy/rbs.sh find <date> <from> <to>
+    ssh -N -L 8787:127.0.0.1:8787 homelab
 
-Use a private network such as Tailscale when away from home; do not forward ports.
+Do not forward the port on your router.
 
 ## If it stops working
 
@@ -19,8 +19,9 @@ Use a private network such as Tailscale when away from home; do not forward port
 | --- | --- |
 | `LOGIN_BLOCKED` | Read the reason, fix it, then `deploy/rbs.sh unlock`. Do not unlock repeatedly. |
 | `UNEXPECTED_RESPONSE`, `UNVERIFIED` | RBS probably changed. Use the website until fixed. |
-| `PORTAL_UNAVAILABLE` | RBS or your connection is down. Try later. |
-| `BROWSER_FAILED` | Rebuild. The image and `playwright-core` versions must match. |
+| `PORTAL_UNAVAILABLE`, `TIMEOUT` | RBS or your connection is down or slow. Try later. |
+| `BROWSER_FAILED` | `deploy/rbs.sh up` to rebuild. The image and `playwright-core` versions must match. |
+| `SERVER_UNREACHABLE` | `deploy/rbs.sh logs`. |
 
 After changing your SIT password, update `.env`.
 

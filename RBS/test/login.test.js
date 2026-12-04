@@ -4,18 +4,17 @@ import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { chromium } from 'playwright-core';
 import { LOGIN_HOST, ORIGIN } from '../core/config.js';
 import { autoSignIn, loadCredentials } from '../core/login.js';
+import { launchContext } from '../core/session.js';
 
-let browser;
+const contexts = [];
 let directory;
 before(async () => {
-  browser = await chromium.launch({ channel: 'chrome', headless: true });
   directory = await mkdtemp(join(tmpdir(), 'sit-login-'));
 });
 after(async () => {
-  await browser.close();
+  await Promise.all(contexts.map(context => context.close()));
   await rm(directory, { recursive: true, force: true });
 });
 
@@ -25,7 +24,8 @@ const form = (action, extra = '') => `<form method="post" action="${action}">${e
   <button id="submitButton">Sign in</button></form>`;
 
 async function fakeSit(outcome) {
-  const context = await browser.newContext();
+  const context = await launchContext();
+  contexts.push(context);
   const submissions = [];
   const login = `https://${LOGIN_HOST}/adfs/ls/`;
   await context.route('**/*', route => {
