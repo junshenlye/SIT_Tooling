@@ -131,8 +131,20 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     const press = update.callback_query;
     const message = press?.message ?? update.message;
     const sender = (press ?? update.message)?.from;
-    // One owner, private chat only. Everyone else gets no reply at all.
-    if (!message || sender?.id !== userId || message.chat?.type !== 'private') return;
+    if (!message) return;
+    // One owner. Everyone else gets no reply at all; the console says why, to help with setup.
+    if (sender?.id !== userId) {
+      report(new Error(`Ignored user ${sender?.id}: not TELEGRAM_USER_ID.`));
+      return;
+    }
+    // Private chat only, so results never reach other people.
+    if (message.chat?.type !== 'private') {
+      if (update.message?.text?.startsWith('/')) {
+        await telegram('sendMessage', { chat_id: message.chat.id,
+          text: 'I only work in a private chat. Open my profile and tap Message.' });
+      }
+      return;
+    }
     const chat_id = message.chat.id;
     if (press) await telegram('answerCallbackQuery', { callback_query_id: press.id }).catch(() => {});
     const command = update.message?.text?.trim().split(/[\s@]/)[0];

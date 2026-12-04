@@ -76,3 +76,16 @@ test('reads quoted passwords and refuses a file others can read', async () => {
     await assert.rejects(loadCredentials(file), { code: 'BAD_ENV_FILE' });
   }
 });
+
+test('an exposed settings file is named in the error', { skip: process.platform === 'win32' }, async t => {
+  const { chmod, mkdtemp, rm, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { readEnvFile } = await import('../core/login.js');
+  const directory = await mkdtemp(join(tmpdir(), 'sit-rbs-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = join(directory, 'telegram.env');
+  await writeFile(file, 'A=1');
+  await chmod(file, 0o644);
+  await assert.rejects(readEnvFile(file), error => error.message.includes(`chmod 600 "${file}"`));
+});
