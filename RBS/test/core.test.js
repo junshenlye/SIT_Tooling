@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { post, searchRooms } from '../core/portal.js';
-import { findQuery, findRooms } from '../core/rooms.js';
+import { findQuery, findRooms, roomSchedule } from '../core/rooms.js';
 import { loadCookies, saveCookies } from '../core/session.js';
 import { freeWindows, toSlots } from '../core/slots.js';
 import { validateWindow } from '../core/time.js';
@@ -92,4 +92,10 @@ test('a split that loses rooms is reported as truncated', async () => {
     path === '/SRB001/SearchSRB001List' ? all.slice(0, data.campusID ? 40 : 60) :
     path === '/Common/GetCampusListExcludeOldCampus' ? [{ CMPS_ID: 1 }] : []) }) };
   assert.equal((await searchRooms(page, query)).truncated, true);
+});
+
+test('one room is read with the same request as many', async () => {
+  const slots = [{ id: 'a', start: '14:00', status: 1 }];
+  const result = await roomSchedule(fakePortal([room('a')], slots), { ...query, room: 'E2-01-01-DRa' });
+  assert.deepEqual(result.slots.map(slot => slot.status), ['available']);
 });

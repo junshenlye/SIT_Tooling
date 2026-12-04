@@ -9,7 +9,6 @@ const READ_PATHS = new Set([
   '/Common/GetBuildingListExcludeOldBuilding',
   '/SRB001/GetBuildingListFilter',
   '/SRB001/SearchSRB001List',
-  '/SRB001/GetTimeSlotListByresidNdatetime',
   '/MRB001/CheckParentChildRelation',
   '/MRB002/ResourceReload',
 ]);
@@ -110,6 +109,7 @@ export async function searchRooms(page, query) {
 }
 
 // Returns Map(roomId -> [{ start, status }]). A room that could not be read is absent.
+// One room goes through the same batch request as many: RBS's single-room request returned no usable slots.
 export async function readSchedules(page, rows, query) {
   const schedules = new Map();
   const add = (id, slot) => schedules.set(id, [...(schedules.get(id) ?? []), slot]);
@@ -117,15 +117,6 @@ export async function readSchedules(page, rows, query) {
 
   for (let index = 0; index < rows.length; index += 10) {
     const batch = rows.slice(index, index + 10);
-    if (batch.length === 1) {
-      const [room] = batch;
-      const slots = await list(page, '/SRB001/GetTimeSlotListByresidNdatetime', {
-        rsrcID: room.RSRC_ID, rsrctypID: room.RSRC_TYP_ID, bookingstatus: 'All', SearchDate: day,
-        SearchStartTime: query.from, SearchEndTime: query.to, BKG_RUL: room.IS_BKGRUL, IS_SLD_Resource: room.IS_SLD,
-      });
-      for (const slot of slots) add(room.RSRC_ID, { start: slot.SLT_Time, status: slot.SLT_STATUS });
-      continue;
-    }
     await post(page, '/MRB001/CheckParentChildRelation', { RSRC_ID: batch.map(room => room.RSRC_ID) });
     const parameter = [{
       MRB002Date: day, MRB002StartTime: query.from, MRB002EndTime: query.to,
