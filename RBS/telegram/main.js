@@ -20,13 +20,21 @@ try {
   process.env.RBS_TOKEN ||= settings.RBS_TOKEN ?? '';
   const rbs = await connect();
 
+  // A picture has to be uploaded as a form; everything else is JSON.
+  function encode({ photo, ...body }) {
+    if (!photo) return { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
+    const form = new FormData();
+    for (const [key, value] of Object.entries(body)) form.set(key, String(value));
+    form.set('photo', new Blob([photo], { type: 'image/png' }), 'rooms.png');
+    return { body: form };
+  }
+
   // Errors name the method only: the request URL contains the bot token.
   async function telegram(method, body) {
     let reply;
     try {
       const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
-        signal: AbortSignal.timeout(70_000),
+        method: 'POST', signal: AbortSignal.timeout(70_000), ...encode(body),
       });
       reply = await response.json();
     } catch {

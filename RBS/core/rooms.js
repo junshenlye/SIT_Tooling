@@ -19,13 +19,13 @@ export function findQuery({ date, from, to, duration, capacity = 0, buildings },
   return { date, from, to, duration: length, capacity, buildings: buildings?.map(text).filter(Boolean) };
 }
 
-const describe = row => ({
+export const describe = row => ({
   room: text(row.RSRC_NAME),
   building: text(row.RSRC_NAME).split('-')[0],
   capacity: Number(row.CAPACITY) || null,
 });
 
-const usable = row => row.IS_PERMITTED === true && row.IS_BOOKABLE === true;
+export const usable = row => row.IS_PERMITTED === true && row.IS_BOOKABLE === true;
 
 export async function findRooms(page, query) {
   const search = await searchRooms(page, query);

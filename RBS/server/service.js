@@ -58,6 +58,7 @@ export function createService({ session, queue = createQueue(), cacheMs = 30_000
   return {
     find,
     schedule: input => cached('schedule', input),
+    overview: input => cached('overview', input),
     async bookings(input) {
       const { task } = actions.bookings(input);
       return locked(() => session.run(task));

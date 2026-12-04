@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { RbsError } from '../core/config.js';
 
-const ROUTES = new Set(['health', 'status', 'login', 'logout', 'find', 'schedule', 'bookings', 'plan']);
+const ROUTES = new Set(['health', 'status', 'login', 'logout', 'find', 'overview', 'schedule', 'bookings', 'plan']);
 const STATUS = { LOGIN_BLOCKED: 423, LOGIN_REQUIRED: 409, BUSY: 429, ROOM_NOT_FOUND: 404 };
 const digest = value => createHash('sha256').update(value).digest();
 

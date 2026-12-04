@@ -51,3 +51,9 @@ Then booking should follow these rules:
 4. **Never retry a booking.** If the outcome is unclear, say so and check the bookings list.
 5. **Report success only** once the booking appears in that list.
 6. The existing read tasks are repeated after re-login; a booking must not go through that path.
+
+## Day overview
+
+Phone: **Day overview** (or `/day`), pick a day, get one picture of every bookable discussion room from 07:00
+to 22:00. Green is free, red is booked, grey is closed, yellow could not be read. It is a snapshot: the time
+it was read is printed on it. Booking still happens on the RBS website.
