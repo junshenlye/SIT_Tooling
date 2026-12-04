@@ -39,7 +39,8 @@ try {
   const handle = createBot({ telegram, rbs, userId, report: error => console.error(error.message) });
   // Taps made while the bot was off are dropped, not replayed later.
   await telegram('deleteWebhook', { drop_pending_updates: true });
-  console.error('Telegram bot running.');
+  const { username } = await telegram('getMe', {});
+  console.error(`Telegram bot running. Message @${username} in a private chat.`);
   let offset = 0;
   for (;;) {
     try {

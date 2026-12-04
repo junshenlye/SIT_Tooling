@@ -21,7 +21,8 @@ function setup(rbs = async () => found) {
   const sent = [];
   const calls = [];
   const telegram = async (method, body) => { sent.push({ method, ...body }); return { message_id: 7 }; };
-  const handle = createBot({ telegram, userId: owner, now,
+  const reports = [];
+  const handle = createBot({ telegram, userId: owner, now, report: error => reports.push(error.message),
     rbs: async (route, body) => { calls.push([route, body]); return rbs(route, body); } });
   const say = (text, from = owner, type = 'private') =>
     handle({ message: { text, from: { id: from }, chat: { id: from, type } } });
@@ -29,14 +30,24 @@ function setup(rbs = async () => found) {
     message: { message_id: 7, chat: { id: owner, type: 'private' } } } });
   const last = () => sent.at(-1);
   const buttons = () => last().reply_markup.inline_keyboard.flat();
-  return { sent, calls, say, tap, last, buttons };
+  return { sent, calls, reports, say, tap, last, buttons };
 }
 
-test('ignores strangers and group chats without replying or touching RBS', async () => {
+test('never replies to strangers, and says why on the console', async () => {
   const bot = setup();
   await bot.say('/now', 222);
-  await bot.say('/now', owner, 'group');
+  await bot.say('/now', 222, 'group');
   assert.equal(bot.sent.length + bot.calls.length, 0);
+  assert.match(bot.reports[0], /222.*TELEGRAM_USER_ID/);
+});
+
+test('tells the owner to use a private chat, without touching RBS from a group', async () => {
+  const bot = setup();
+  await bot.say('hello', owner, 'group');
+  await bot.say('/now', owner, 'group');
+  assert.equal(bot.calls.length, 0);
+  assert.equal(bot.sent.length, 1);
+  assert.match(bot.last().text, /private chat/);
 });
 
 test('free now starts at the next half hour, never one already under way', async () => {
