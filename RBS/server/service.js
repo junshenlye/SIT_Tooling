@@ -62,7 +62,11 @@ export function createService({ session, queue = createQueue(), cacheMs = 30_000
       const { task } = actions.bookings(input);
       return locked(() => session.run(task));
     },
-    login: () => locked(() => session.run(async () => ({ status: 'signed_in' }))),
+    // signed_in_at older than the request means saved cookies were reused.
+    login: () => locked(() => session.run(async () => {
+      const at = session.signedInAt?.();
+      return { status: 'signed_in', ...(at && { signed_in_at: new Date(at).toISOString() }) };
+    })),
     async status() {
       try {
         return await locked(() => session.run(async () => ({ status: 'signed_in' }), { allowLogin: false }));

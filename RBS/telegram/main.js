@@ -1,0 +1,61 @@
+#!/usr/bin/env node
+// Long polling: the bot calls Telegram, so no port is opened to the internet.
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { connect } from '../client/index.js';
+import { RbsError } from '../core/config.js';
+import { readEnvFile } from '../core/login.js';
+import { createBot } from './bot.js';
+
+try {
+  const file = await readEnvFile(process.env.TELEGRAM_ENV_FILE ||
+    fileURLToPath(new URL('../../telegram.env', import.meta.url)));
+  const settings = { ...file, ...process.env };
+  const token = settings.TELEGRAM_BOT_TOKEN;
+  const userId = Number(settings.TELEGRAM_USER_ID);
+  if (!token || !Number.isSafeInteger(userId) || userId <= 0) {
+    throw new RbsError('NOT_CONFIGURED', 'Set TELEGRAM_BOT_TOKEN and your numeric TELEGRAM_USER_ID.');
+  }
+  process.env.RBS_URL ||= settings.RBS_URL ?? '';
+  process.env.RBS_TOKEN ||= settings.RBS_TOKEN ?? '';
+  const rbs = await connect();
+
+  // Errors name the method only: the request URL contains the bot token.
+  async function telegram(method, body) {
+    let reply;
+    try {
+      const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+        signal: AbortSignal.timeout(70_000),
+      });
+      reply = await response.json();
+    } catch {
+      throw new Error(`Telegram ${method} failed to connect`);
+    }
+    if (!reply.ok) throw new Error(`Telegram ${method}: ${reply.description}`);
+    return reply.result;
+  }
+
+  const handle = createBot({ telegram, rbs, userId, report: error => console.error(error.message) });
+  // Taps made while the bot was off are dropped, not replayed later.
+  await telegram('deleteWebhook', { drop_pending_updates: true });
+  console.error('Telegram bot running.');
+  let offset = 0;
+  for (;;) {
+    try {
+      const updates = await telegram('getUpdates',
+        { offset, timeout: 50, allowed_updates: ['message', 'callback_query'] });
+      for (const update of updates) {
+        offset = update.update_id + 1;
+        // Not awaited, so a slow search does not freeze the menus. The server serialises RBS.
+        handle(update).catch(error => console.error(error.message));
+      }
+    } catch (error) {
+      console.error(error.message);
+      await delay(5000);
+    }
+  }
+} catch (error) {
+  console.error(`${error.code ?? 'ERROR'}: ${error.message}`);
+  process.exitCode = 1;
+}

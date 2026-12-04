@@ -35,7 +35,10 @@ export function createClient({ url, token, allowHttp = false }) {
         body: JSON.stringify(body),
       });
       result = await response.json();
-    } catch {
+    } catch (error) {
+      if (error.name === 'TimeoutError') {
+        throw new RbsError('TIMEOUT', 'The server is still working or stuck. Wait before retrying.');
+      }
       throw new RbsError('SERVER_UNREACHABLE', 'Could not reach the RBS server. Check that it is running.');
     }
     if (!response.ok) throw new RbsError(result.error ?? 'FAILED', result.message ?? 'The request failed.');

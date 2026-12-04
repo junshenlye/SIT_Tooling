@@ -1,6 +1,6 @@
 {
   "name": "sit-rbs",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -13,7 +13,10 @@
   },
   "scripts": {
     "start": "node server/main.js",
-    "test": "node --test --test-timeout=60000 test/*.test.js"
+    "test": "node --test --test-timeout=60000 test/*.test.js",
+    "telegram": "node telegram/main.js",
+    "verify": "node scripts/verify.js",
+    "capture-booking": "node scripts/capture-booking.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

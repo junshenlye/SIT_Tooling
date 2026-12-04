@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { connect } from '../client/index.js';
 import { RbsError } from '../core/config.js';
 
-const server = new McpServer({ name: 'sit-rbs', version: '0.2.0' });
+const server = new McpServer({ name: 'sit-rbs', version: '0.3.0' });
 const window = {
   date: z.string().describe('YYYY-MM-DD, Singapore'),
   from: z.string().describe('HH:MM, on the hour or half hour'),

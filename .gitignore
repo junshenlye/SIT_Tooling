@@ -1,7 +1,9 @@
 node_modules/
-.env
+*.env
 .env.*
 !.env.example
+!telegram.env.example
+booking-capture.json
 deploy/data/
 session.json
 login-blocked.json

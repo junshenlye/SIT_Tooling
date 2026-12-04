@@ -150,5 +150,5 @@ export function createSession({ launch = launchContext, prepare, credentials = l
     await Promise.all([sessionFile, blockFile].map(file => rm(file, { force: true })));
   }
 
-  return { run, close, signOut };
+  return { run, close, signOut, signedInAt: () => current?.signedInAt };
 }

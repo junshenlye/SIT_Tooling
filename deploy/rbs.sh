@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 RBS_UID="$(id -u)"; RBS_GID="$(id -g)"; export RBS_UID RBS_GID
 mkdir -p deploy/data && chmod 700 deploy/data
 compose=(docker compose -f deploy/compose.yaml)
+[ -f telegram.env ] && compose+=(--profile telegram)
 
 case "${1:-}" in
   up)    "${compose[@]}" up -d --build ;;

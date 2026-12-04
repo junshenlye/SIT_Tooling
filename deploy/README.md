@@ -7,6 +7,15 @@ Needs Docker with Compose. Run from the repository root on the server.
     deploy/rbs.sh login
     deploy/rbs.sh find <date> <from> <to> --capacity 4
 
+## Telegram
+
+1. Create a bot with @BotFather and note its token.
+2. Find your numeric user ID.
+3. `cp telegram.env.example telegram.env && chmod 600 telegram.env`, then fill it in.
+4. `deploy/rbs.sh up`, then send the bot `/start`.
+
+Room results and your upcoming bookings pass through Telegram, which stores bot chats. Anyone who takes over your Telegram account can see them.
+
 The API listens on the server's `127.0.0.1:8787` only. From your laptop:
 
     ssh -N -L 8787:127.0.0.1:8787 homelab

@@ -84,6 +84,8 @@ export async function autoSignIn(page, { username, password }, isSignedIn,
   while (Date.now() < deadline) {
     await delay(500);
     if (new URL(page.url()).origin === ORIGIN) {
+      // Let RBS finish setting up the session before navigating elsewhere.
+      await page.waitForLoadState('load', { timeout: 10_000 }).catch(() => {});
       if (await isSignedIn(page)) return unlock(file);
       break;
     }

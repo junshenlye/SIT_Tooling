@@ -7,6 +7,8 @@ SIT Resource Booking System, discussion rooms. **Read-only: it does not book or 
     client/   how every interface calls the server
     cli/      deterministic command line
     mcp/      MCP server for agents on your laptop
+    telegram/ button-only bot for the phone
+    scripts/  live check, and a recorder for building booking
     test/     unit tests, plus end-to-end tests against a fake SIT
 
 ## Run
@@ -25,6 +27,14 @@ Needs Node.js 22+ and Google Chrome. In the repository root, copy `.env.example`
     node cli/rbs.js status | logout | unlock
 
 For a homelab, see [deploy](../deploy/).
+
+## Check it against real RBS
+
+With the server running and `.env` filled in:
+
+    npm run verify
+
+It only reads. Compare the rooms and booking count it prints with the website. User flows: [docs/FLOWS.md](../docs/FLOWS.md).
 
 ## Clients on another machine
 

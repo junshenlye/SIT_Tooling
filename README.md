@@ -4,10 +4,10 @@ Personal tools that cut friction in SIT systems. One user, run on a laptop or a 
 
 | Folder | What |
 | --- | --- |
-| [RBS](RBS/) | Discussion rooms: command line and MCP server, read-only |
+| [RBS](RBS/) | Discussion rooms: one server, with Telegram, MCP and command line. Read-only |
 | [xsite](xsite/) | Not started |
 | [IN4SIT](IN4SIT/) | Not started |
 | [deploy](deploy/) | Docker setup for a homelab |
 | [templates](templates/) | Starting points for a new system and for MCP clients |
 
-Diagrams: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+Design: [flows](docs/FLOWS.md), [architecture](docs/ARCHITECTURE.md)

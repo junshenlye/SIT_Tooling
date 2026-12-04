@@ -6,7 +6,11 @@ flowchart TB
     CLI[cli]
     MCP[mcp]
   end
+  subgraph Phone
+    TG[Telegram]
+  end
   subgraph Server["Homelab: one process"]
+    BOT[telegram bot]
     API[HTTP API + token]
     Q[single queue]
     S[session: warm browser]
@@ -19,6 +23,8 @@ flowchart TB
 
   CLI -- SSH tunnel --> API
   MCP -- SSH tunnel --> API
+  TG <-. long polling .- BOT
+  BOT --> API
   API --> Q --> S --> F --> RBS
   S -- password, once --> SIT
   ENV -.-> S
