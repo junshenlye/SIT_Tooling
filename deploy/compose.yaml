@@ -1,0 +1,16 @@
+# Run on demand through deploy/rbs.sh. No ports are opened.
+name: sit-tooling
+services:
+  rbs:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: sit-rbs:local
+    user: "${RBS_UID:-1000}:${RBS_GID:-1000}"
+    init: true
+    ipc: host
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - ../.env:/run/secrets/sit.env:ro
+      - ./data:/data

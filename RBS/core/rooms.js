@@ -1,0 +1,64 @@
+import { RbsError } from './config.js';
+import { readSchedules, searchRooms } from './portal.js';
+import { freeWindows, toSlots } from './slots.js';
+import { minutes, TIMEZONE, validateWindow } from './time.js';
+
+const text = value => String(value ?? '').trim();
+
+export function findQuery({ date, from, to, duration, capacity = 0, buildings }, now) {
+  validateWindow({ date, from, to }, now);
+  const span = minutes(to) - minutes(from);
+  const length = duration ?? span;
+  if (!Number.isInteger(length) || length < 30 || length % 30 || length > span) {
+    throw new RbsError('INVALID_DURATION', 'Duration must be a multiple of 30 minutes that fits in the time range.');
+  }
+  if (!Number.isInteger(capacity) || capacity < 0) throw new RbsError('INVALID_CAPACITY', 'Capacity must be 0 or more.');
+  return { date, from, to, duration: length, capacity, buildings: buildings?.map(text).filter(Boolean) };
+}
+
+const describe = row => ({
+  room: text(row.RSRC_NAME),
+  building: text(row.RSRC_NAME).split('-')[0],
+  capacity: Number(row.CAPACITY) || null,
+});
+
+const usable = row => row.IS_PERMITTED === true && row.IS_BOOKABLE === true;
+
+export async function findRooms(page, query) {
+  const search = await searchRooms(page, query);
+  const bookable = search.rooms.filter(usable);
+  const candidates = bookable.filter(row => (Number(row.CAPACITY) || 0) >= query.capacity);
+  const expected = (minutes(query.to) - minutes(query.from)) / 30;
+  const schedules = await readSchedules(page, candidates, query);
+  const rooms = [];
+  // With a size filter, a room of unknown size can be neither included nor ruled out.
+  const unchecked = query.capacity ? bookable.filter(row => !Number(row.CAPACITY)).map(row => text(row.RSRC_NAME)) : [];
+  let read = 0;
+  for (const row of candidates) {
+    const slots = toSlots(schedules.get(row.RSRC_ID) ?? [], query.from, query.to);
+    if (slots.length < expected || slots.some(slot => slot.status === 'unknown')) unchecked.push(text(row.RSRC_NAME));
+    if (!slots.length) continue;
+    read++;
+    const free = freeWindows(slots, query.duration);
+    if (free.length) rooms.push({ ...describe(row), free });
+  }
+  rooms.sort((a, b) => a.free[0].from.localeCompare(b.free[0].from) || a.room.localeCompare(b.room));
+  // Finding nothing to check is not the same as every room being taken.
+  const nothingRead = !search.rooms.length || (candidates.length > 0 && !read);
+  const status = nothingRead ? 'unverified' : unchecked.length || search.truncated ? 'partial' : 'complete';
+  return {
+    status, date: query.date, from: query.from, to: query.to, duration: query.duration, timezone: TIMEZONE,
+    rooms, rooms_checked: read, unchecked, truncated: search.truncated, checked_at: new Date().toISOString(),
+  };
+}
+
+export async function roomSchedule(page, query) {
+  const search = await searchRooms(page, query);
+  const row = search.rooms.find(entry => text(entry.RSRC_NAME).toUpperCase() === query.room.toUpperCase());
+  if (!row) throw new RbsError('ROOM_NOT_FOUND', `RBS did not list "${query.room}" for that date and time.`);
+  if (!usable(row)) throw new RbsError('ROOM_NOT_BOOKABLE', 'Your account cannot book that room.');
+  const slots = toSlots((await readSchedules(page, [row], query)).get(row.RSRC_ID) ?? [], query.from, query.to);
+  if (!slots.length) throw new RbsError('UNVERIFIED', 'RBS returned no schedule for that room.');
+  return { ...describe(row), date: query.date, from: query.from, to: query.to, timezone: TIMEZONE,
+    slots, checked_at: new Date().toISOString() };
+}

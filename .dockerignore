@@ -1,0 +1,6 @@
+**
+!RBS/package.json
+!RBS/package-lock.json
+!RBS/core
+!RBS/cli
+!RBS/mcp

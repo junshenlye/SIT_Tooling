@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "sit-rbs": {
+      "command": "ssh",
+      "args": ["-T", "homelab", "/path/to/SIT_Tooling/deploy/rbs.sh", "mcp"]
+    }
+  }
+}

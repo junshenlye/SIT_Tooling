@@ -1,0 +1,4 @@
+[mcp_servers.sit_rbs]
+command = "ssh"
+args = ["-T", "homelab", "/path/to/SIT_Tooling/deploy/rbs.sh", "mcp"]
+tool_timeout_sec = 300
