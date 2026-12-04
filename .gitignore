@@ -1,6 +1,11 @@
-.env
 node_modules/
-.sit-profile/
-.sit-npm-cache/
-rbs.local.json
-room-pickers/
+*.env
+.env.*
+!.env.example
+!telegram.env.example
+booking-capture.json
+deploy/data/
+session.json
+login-blocked.json
+*.log
+.DS_Store

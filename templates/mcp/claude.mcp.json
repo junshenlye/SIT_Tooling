@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "sit-rbs": {
+      "command": "node",
+      "args": ["/path/to/SIT_Tooling/RBS/mcp/server.js"]
+    }
+  }
+}

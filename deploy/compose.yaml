@@ -1,0 +1,38 @@
+# Managed through deploy/rbs.sh. The API is published on the server's loopback only.
+name: sit-tooling
+
+x-common: &common
+  image: sit-rbs:local
+  restart: unless-stopped
+  user: "${RBS_UID:-1000}:${RBS_GID:-1000}"
+  init: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  server:
+    <<: *common
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    ipc: host
+    environment:
+      RBS_HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - ../.env:/run/secrets/sit.env:ro
+      - ./data:/data
+
+  # Starts only when telegram.env exists. It gets no SIT password and no cookie volume.
+  telegram:
+    <<: *common
+    profiles: [telegram]
+    command: ["node", "telegram/main.js"]
+    depends_on: [server]
+    env_file:
+      - path: ../telegram.env
+        required: false
+    environment:
+      RBS_URL: http://server:8787
+      RBS_ALLOW_HTTP: "1"
