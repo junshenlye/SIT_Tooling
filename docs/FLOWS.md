@@ -9,6 +9,7 @@ One rule: quick things are buttons, complex things go to the agent.
 | Check a time | 3 + one per half hour | day -> room -> tick half hours -> `Confirm` |
 | Another building | +1 | tap its tab |
 | My bookings | 1 | `My bookings` |
+| Cancel one | 3 | `My bookings` -> `Cancel ...` -> `Yes, cancel it` |
 
 Commands: `/day` and `/bookings`. Anything else shows the day picker. No step needs typing or a model.
 
@@ -19,6 +20,7 @@ Commands: `/day` and `/bookings`. Anything else shows the day picker. No step ne
 - Rooms are labelled with their level, taken from the RBS code (`E6-04-05-DR303` is `L4 DR303`).
 - Your remaining allowance, in minutes, is read from RBS with the day and shown while you tick. Going over it
   removes `Confirm`.
+- A choice leaving a lone free half hour next to it removes `Confirm`.
 - `Confirm` asks RBS's own rule check, the one its page runs before its confirmation box. It saves nothing.
   An answer the bot does not recognise is never shown as allowed.
 ### Rules seen on real RBS (5 Dec 2026, discussion rooms)
@@ -30,21 +32,32 @@ Commands: `/day` and `/bookings`. Anything else shows the day picker. No step ne
 | Leaving a lone 30 minutes before someone's booking | allowed |
 
 The check also has answers for a gap between bookings, notice period, maximum number of bookings (5 seen)
-and safety certificate. Because it accepted a lone 30-minute gap, the bot only **warns** about that.
+and safety certificate. It accepted a lone 30-minute gap, so **the server refuses that itself**, for the bot
+and the agent alike. The start and end of the day, and closed half hours, do not count as the other side of a gap.
 RBS could still refuse at the final booking step, which has not been observed.
 
 ## Laptop
 
 | Goal | Use |
 | --- | --- |
-| Several slots ("Mon, Wed, Fri 2-4pm, 6 people") | Agent -> one `rbs_plan_bookings` call (up to 10) |
+| Book in bulk or to a pattern (up to 20) | Agent -> `rbs_prepare_bookings` -> you say yes -> `rbs_book_plan` |
+| Cancel several | Agent -> `rbs_list_bookings` -> you say yes -> `rbs_cancel_bookings` |
+| Search several times at once (up to 10) | Agent -> `rbs_find_many` |
 | One quick search | `rbs find` |
+
+The agent session is separate from Telegram: you approve in that session, nothing is sent to your phone.
+
+- Preparing asks RBS about each item, trying your rooms in order. It books nothing.
+- It leaves out what clashes with a booking you hold or with another item, what strands a half hour, and what
+  goes over the weekly allowance. That allowance (240 minutes seen, counted Monday to Sunday here) means a
+  month of sessions is at most about 4 hours a week. RBS has the last word and may still refuse.
+- A plan works once, for 15 minutes, and books exactly the lines you were shown, one at a time.
 
 ## Anything built later
 
 Call the server API. Never open RBS yourself: the server's queue is the only lock.
 
-`POST /v1/{status,login,logout,find,schedule,overview,check,bookings,plan}` with `Authorization: Bearer <token>` and a JSON body.
+`POST /v1/{status,login,logout,find,schedule,overview,check,book,cancel,bookings,plan}` with `Authorization: Bearer <token>` and a JSON body.
 
 ## Failure screens
 
@@ -56,9 +69,9 @@ Call the server API. Never open RBS yourself: the server's queue is the only loc
 | RBS or server down | Use the website |
 | Server machine off | Nothing: the bot cannot reply |
 
-## Booking (Telegram only)
+## Booking
 
-After `Confirm` says RBS allows it: tap the number of people, then `Book · Study discussion` or
+In Telegram, after `Confirm` says RBS allows it: tap the number of people, then `Book · Study discussion` or
 `Book · Project meeting`. That tap makes a real booking.
 
 1. One unbroken block per booking.
@@ -68,7 +81,13 @@ After `Confirm` says RBS allows it: tap the number of people, then `Book · Stud
 4. The save is sent at most once and never retried.
 5. `BOOKED` is shown only when the booking appears in your bookings list. Otherwise the bot says it could not
    confirm and tells you to check.
-6. Booking needs a second token (`book-token` in the data folder, or `RBS_BOOK_TOKEN`). Only the bot sends it;
-   the agent and command line cannot book.
+6. Booking and cancelling need a second token (`book-token` in the data folder, or `RBS_BOOK_TOKEN`). The bot and the
+   agent send it; the command line does not.
 
-A real booking from the bot was reported `BOOKED` on 5 Dec 2026. Cancelling is not built: use the website.
+A real booking from the bot was reported `BOOKED` on 5 Dec 2026.
+
+## Cancelling
+
+Cancelling frees your minutes. The server finds the booking in your list, opens RBS's cancel page, checks the
+page shows that room and date, and sends the cancellation once, with a reason. `CANCELLED` is shown only when the
+booking has left your list. The bot gives the reason "Plans changed". No real cancellation has been run yet.

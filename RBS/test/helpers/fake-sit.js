@@ -3,7 +3,9 @@ import { LOGIN_HOST, ORIGIN } from '../../core/config.js';
 
 export function fakeSit({ rooms = ['a', 'b'] } = {}) {
   const state = { passwords: 0, searches: 0, valid: new Set(), delay: 0, active: 0, overlap: 0,
-    saves: [], bookings: [], saveResult: 'success', recordSave: true };
+    saves: [], bookings: [], saveResult: 'success', recordSave: true, cancels: [], cancelResult: 'success' };
+  // A booking's number, defaulting to its place in the list.
+  const idOf = (booking, i) => booking.id ?? `BKG0000000${i + 1}`;
   const login = `https://${LOGIN_HOST}/adfs/ls/`;
 
   async function prepare(context) {
@@ -33,18 +35,33 @@ export function fakeSit({ rooms = ['a', 'b'] } = {}) {
       }
       if (url.pathname === '/') return signedIn ? html('home') : go(login);
       if (!signedIn) return route.fulfill({ status: 401, body: '' });
-      // Like the real dashboard: an empty table first, the bookings a moment later from a second request.
-      if (url.pathname === '/DHB001/DHB001Page') {
-        return html(`<table id="tblDashBoard" class="dataTable"><tbody><tr><td class="dt-empty">No data</td></tr></tbody></table>
-          <script>fetch('/DHB001/GetDashBoardDataByStatus', { method: 'POST' }).then(r => r.json()).then(({ data }) => {
-            if (data.length) setTimeout(() => { document.querySelector('tbody').innerHTML = data.map(row =>
-              '<tr>' + row.map(cell => '<td>' + cell + '</td>').join('') + '</tr>').join(''); }, 100);
-          });</script>`);
-      }
       if (url.pathname === '/DHB001/GetDashBoardDataByStatus') {
-        await new Promise(resolve => setTimeout(resolve, 600));
-        return route.fulfill({ json: { data: state.bookings.map(b =>
-          [b.room, b.date, b.time, 'N.A', 'study', 'Confirmed', 'BK1', '']) } });
+        const tab = new URLSearchParams(request.postData()).get('bookingStatus');
+        const rows = state.bookings.map((b, i) => ({ ...b, id: idOf(b, i) })).filter(b => (b.tab ?? 'current') === tab);
+        return route.fulfill({ json: { data: rows.map(b => [b.room, b.date, b.time, 'N.A', '<span>study</span>',
+          '<label>Confirmed</label>', b.id, b.locked ? '' : b.id]) } });
+      }
+      if (url.pathname === '/common/EncryptDecryptFunc') {
+        const id = new URLSearchParams(request.postData()).get('_encryptData');
+        return route.fulfill({ contentType: 'text/plain', body: `enc+${Buffer.from(id).toString('base64')}` });
+      }
+      if (url.pathname === '/DHB001/BookingCancel') {
+        const secret = url.search.match(/BKG_ID=([^&]+)/)[1];
+        const id = Buffer.from(secret.slice(4), 'base64').toString();
+        const booking = state.bookings.find((b, i) => idOf(b, i) === id);
+        const shown = state.cancelPage ?? `${booking?.room} ${booking?.date}`;
+        return html(`<input type="hidden" name="__RequestVerificationToken" value="x">
+          <input type="hidden" id="bookingid" value="${secret}"><p>${shown}</p>`);
+      }
+      if (url.pathname === '/DHB001/SaveToCancel') {
+        const form = new URLSearchParams(request.postData());
+        state.cancels.push(form);
+        const id = Buffer.from(form.get('bookID[]').slice(4), 'base64').toString();
+        if (state.cancelResult !== 'fail' && !state.keepCancelled) {
+          state.bookings = state.bookings.map((b, i) => ({ ...b, id: idOf(b, i) })).filter(b => b.id !== id);
+        }
+        if (state.cancelResult === 'drop') return route.abort();
+        return route.fulfill({ contentType: 'text/plain', body: state.cancelResult });
       }
       if (url.pathname === '/SRB001/GetPermissionByIDs') {
         return route.fulfill({ json: { permission: [{ PRMSN: 1, APPRV_EXEMP: false, SUPPT_EXEMP: false }] } });
@@ -80,8 +97,8 @@ export function fakeSit({ rooms = ['a', 'b'] } = {}) {
           `<div data-rsrcid="${id}" data-slot="${slot}" data-slotstatus="1"></div>`)).join(''));
       }
       if (url.pathname === '/SRB001/GetTimeSlotListByresidNdatetime') {
-        return route.fulfill({ json: ['1400', '1430'].map(time => ({ SLT_ID: `s${time}`, SLT_Time: time,
-          SLT_STATUS: 1, Quota: 240, AllowMaxNumBooking: 5, IS_StudentLeader: false,
+        return route.fulfill({ json: (state.slots ?? [['1400', 1], ['1430', 1]]).map(([time, status]) => ({
+          SLT_ID: `s${time}`, SLT_Time: time, SLT_STATUS: status, Quota: 240, AllowMaxNumBooking: 5, IS_StudentLeader: false,
           encryptedSlotStatus: 'e', encryptedSLT_Time: `e${time}` })) });
       }
       if (url.pathname === '/SRB001/CheckSingleBookingRule') {

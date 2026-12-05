@@ -21,7 +21,6 @@ export function format(command, result) {
   if (command === 'bookings') {
     if (!result.bookings.length) return `No ${result.filter} bookings.`;
     const lines = result.bookings.map(b => [b.date, b.time, b.room, b.status, b.bookingId].join('  '));
-    if (result.more_pages) lines.push('More bookings exist on further pages in RBS.');
     return lines.join('\n');
   }
   if (command === 'plan') {

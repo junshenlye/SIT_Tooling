@@ -43,8 +43,12 @@ test('MCP server lists its tools and returns structured failures', async t => {
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [path('../mcp/server.js')], env }));
   t.after(() => client.close());
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map(tool => tool.name).sort(), ['rbs_find_rooms', 'rbs_list_bookings', 'rbs_login',
-    'rbs_plan_bookings', 'rbs_room_schedule', 'rbs_status']);
+  assert.deepEqual(tools.map(tool => tool.name).sort(), ['rbs_book_plan', 'rbs_cancel_bookings', 'rbs_find_many',
+    'rbs_find_rooms', 'rbs_list_bookings', 'rbs_login', 'rbs_prepare_bookings', 'rbs_room_schedule', 'rbs_status']);
+  assert.deepEqual(tools.filter(tool => tool.annotations.destructiveHint).map(tool => tool.name).sort(),
+    ['rbs_book_plan', 'rbs_cancel_bookings']);
+  const stale = await client.callTool({ name: 'rbs_book_plan', arguments: { plan_id: 'none', bookings: ['x'] } });
+  assert.equal(JSON.parse(stale.content[0].text).status, 'PLAN_EXPIRED');
   const reply = await client.callTool({ name: 'rbs_find_rooms',
     arguments: { date: '2020-01-01', from: '14:00', to: '15:00' } });
   assert.equal(reply.isError, true);

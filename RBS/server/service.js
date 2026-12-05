@@ -73,6 +73,14 @@ export function createService({ session, queue = createQueue(), cacheMs = 30_000
         cache.clear();
       }
     },
+    async cancel(input) {
+      const { task } = actions.cancel(input);
+      try {
+        return await locked(() => session.run(task));
+      } finally {
+        cache.clear();
+      }
+    },
     async bookings(input) {
       const { task } = actions.bookings(input);
       return locked(() => session.run(task));

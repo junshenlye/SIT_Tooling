@@ -43,3 +43,11 @@ export function validateWindow({ date, from, to }, now = new Date()) {
   }
   return { date, from, to };
 }
+
+// "14:00" at 14:05 Singapore time.
+export function currentHalfHour(now = new Date()) {
+  const time = new Intl.DateTimeFormat('en-GB', {
+    timeZone: TIMEZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(now);
+  return clock(Math.floor(minutes(time) / 30) * 30);
+}

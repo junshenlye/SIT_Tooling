@@ -1,6 +1,7 @@
 // Asks RBS whether chosen half hours break its booking rules. This is the check its own page runs before
 // showing the confirmation box. Nothing is reserved or saved.
 import { RbsError } from './config.js';
+import { leavesLoneGap } from './gap.js';
 import { post, searchRooms } from './portal.js';
 import { describe, usable } from './rooms.js';
 import { clock, minutes, portalDate } from './time.js';
@@ -55,6 +56,20 @@ export function creditsLeft(rows) {
   return Math.max(0, credits);
 }
 
+const TAKEN = new Set([2, 3, 5, 6]); // Pending, confirmed and reserved slot statuses.
+
+// Applies the gap habit to the room's own slot list, one cell per half hour from its first row to its last.
+export function strandsHalfHour(rows, slots) {
+  const at = new Map(rows.map(row => [minutes(colon(hhmm(row.SLT_Time))), Number(row.SLT_STATUS)]));
+  const cells = [];
+  const chosen = [];
+  for (let time = Math.min(...at.keys()); time <= Math.max(...at.keys()); time += 30) {
+    cells.push(at.get(time) === 1 ? 'free' : TAKEN.has(at.get(time)) ? 'taken' : 'other');
+    chosen.push(slots.includes(clock(time)));
+  }
+  return leavesLoneGap(cells, chosen);
+}
+
 // For showing alongside a day. If it cannot be read the day is still useful, so the failure is not passed on.
 export async function readCredits(page, room, query) {
   try {
@@ -78,6 +93,7 @@ export async function prepare(page, query) {
   const head = { ...describe(room), date: query.date, slots: query.slots, checked_at: new Date().toISOString() };
   const list = slotList(rows, query.slots);
   if (!list) return { head, room, verdict: { verdict: 'refused', reason: 'taken' } };
+  if (strandsHalfHour(rows, query.slots)) return { head, room, verdict: { verdict: 'refused', reason: 'lone_gap' } };
   const last = rows.at(-1);
   const credits = creditsLeft(rows);
   if (credits !== undefined) head.credits_minutes = credits;

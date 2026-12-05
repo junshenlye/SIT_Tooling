@@ -2,7 +2,8 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { RbsError } from '../core/config.js';
 
-const ROUTES = new Set(['health', 'status', 'login', 'logout', 'find', 'overview', 'check', 'book', 'schedule', 'bookings', 'plan']);
+const ROUTES = new Set(['health', 'status', 'login', 'logout', 'find', 'overview', 'check', 'book', 'cancel', 'schedule', 'bookings', 'plan']);
+const CHANGES = new Set(['book', 'cancel']); // These need the second token.
 const STATUS = { LOGIN_BLOCKED: 423, LOGIN_REQUIRED: 409, BUSY: 429, ROOM_NOT_FOUND: 404 };
 const digest = value => createHash('sha256').update(value).digest();
 
@@ -37,9 +38,9 @@ export function createHttpServer({ service, token, bookToken }) {
       if (request.method !== 'POST' || !ROUTES.has(route)) {
         return reply(404, { error: 'NOT_FOUND', message: 'Unknown request.' });
       }
-      if (route === 'book' && !(bookToken &&
+      if (CHANGES.has(route) && !(bookToken &&
         timingSafeEqual(digest(request.headers['x-rbs-book-token'] ?? ''), digest(bookToken)))) {
-        return reply(403, { error: 'BOOKING_NOT_ALLOWED', message: 'This client may not book.' });
+        return reply(403, { error: 'BOOKING_NOT_ALLOWED', message: 'This client may not book or cancel.' });
       }
       reply(200, await service[route](await readBody(request)));
     } catch (error) {

@@ -14,13 +14,16 @@ Needs Docker with Compose. Run from the repository root on the server.
 3. `cp telegram.env.example telegram.env && chmod 600 telegram.env`, then fill it in.
 4. `deploy/rbs.sh up`, then send the bot `/start`.
 
-The bot can **book rooms**. Anyone who takes over your Telegram account could book in your name.
+The bot can **book and cancel**. Anyone who takes over your Telegram account could do both in your name.
 
 Room results and your upcoming bookings pass through Telegram, which stores bot chats. Anyone who takes over your Telegram account can see them.
 
 The API listens on the server's `127.0.0.1:8787` only. From your laptop:
 
     ssh -N -L 8787:127.0.0.1:8787 homelab
+
+For the laptop agent to book or cancel against this server, copy the contents of `deploy/data/book-token` into
+`RBS_BOOK_TOKEN` in the laptop's `~/.config/sit-rbs/client.env`.
 
 Do not forward the port on your router.
 

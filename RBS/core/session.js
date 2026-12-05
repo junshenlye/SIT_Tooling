@@ -129,7 +129,8 @@ export function createSession({ launch = launchContext, prepare, credentials = l
     return state.page;
   }
 
-  // Tasks must be reads: one is repeated if the session expires while it runs.
+  // A task is repeated once if the session expires while it runs, so it must be safe to run twice:
+  // reads are; booking and cancelling remember that they have sent, and send nothing the second time.
   async function run(task, { allowLogin = true } = {}) {
     try {
       try {
