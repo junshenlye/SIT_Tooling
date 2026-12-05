@@ -1,4 +1,4 @@
-// Buttons only, no AI: day -> picture of a building -> room -> tick half hours -> confirm.
+// Buttons only, no AI: day -> picture of a building -> room -> tick half hours -> confirm -> book.
 // Every step is carried in the button itself, so a restart loses nothing.
 import { ORIGIN, BOOKING_PATH, RbsError } from '../core/config.js';
 import { level, shortNames } from '../core/overview.js';
@@ -7,6 +7,8 @@ import { clock, minutes, TIMEZONE, today } from '../core/time.js';
 const FIRST = 7 * 60;
 const LAST = 22 * 60;
 const FRESH_MS = 5 * 60_000; // How long one reading of a day is reused while choosing.
+const OFFER_MS = 5 * 60_000; // How long a "Book" button stays usable.
+const PURPOSES = ['Study discussion', 'Project meeting']; // Preset: chat messages are stored by Telegram.
 const MAX_ROOMS = 90; // Telegram refuses a keyboard of more than about 100 buttons.
 
 const MESSAGES = {
@@ -19,6 +21,7 @@ const MESSAGES = {
   INVALID_TIME: 'That time has passed. Start again.',
   ROOM_NOT_FOUND: 'RBS no longer lists that room. Start again.',
   UNVERIFIED: 'RBS could not be asked about that. Use the website.',
+  BOOKING_NOT_ALLOWED: 'The server does not allow this bot to book. Restart the server, then the bot.',
 };
 
 function nowMinutes(now) {
@@ -65,6 +68,14 @@ const REFUSED = {
   sequence: () => 'RBS wants the half hours to be next to each other.',
   certificate: () => 'You do not have the safety certificate this room needs.',
   taken: () => 'One of those half hours is no longer free.',
+  doublebooking: () => 'RBS says this would be a double booking.',
+  capacity: () => 'That is more people than the room holds.',
+  supporter: () => 'This room needs a supporter. Book it on the website.',
+  category: () => 'This room needs a purpose category. Book it on the website.',
+  permission: () => 'Your account may not make a normal booking of this room.',
+  confirmation: () => 'RBS did not offer that exact booking. Check it on the website.',
+  rbs: () => 'RBS did not save the booking.',
+  unknown: () => 'RBS gave an answer I do not recognise.',
 };
 
 function freeRanges(starts) {
@@ -79,6 +90,15 @@ function freeRanges(starts) {
 
 export function createBot({ telegram, rbs, userId, now = () => new Date(), report = () => {} }) {
   const readings = new Map(); // date -> { result, at }
+  const offers = new Map(); // id -> a checked choice waiting for the "Book" tap. Used once.
+  let offerCount = 0;
+
+  function offer(choice) {
+    for (const [id, entry] of offers) if (now() - entry.at >= OFFER_MS) offers.delete(id);
+    const id = `${now().getTime().toString(36)}${(offerCount++).toString(36)}`;
+    offers.set(id, { ...choice, at: now() });
+    return id;
+  }
 
   const firstTime = date => date === today(now()) ? Math.max(FIRST, nextHalfHour(now())) : FIRST;
   const fresh = date => {
@@ -188,7 +208,11 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     if (!chosen.length || chosen.some(start => !starts.includes(start))) return gone;
     const answer = await rbs('check', { room: code, date, slots: chosen });
     const lines = [title(room, date), `${freeRanges(chosen)} (${duration(chosen.length)})`, ''];
-    if (answer.verdict === 'ok') lines.push('✅ RBS allows this. NOT booked yet: book it on RBS.');
+    // Booking handles one unbroken block, so that it can be found again in the bookings list.
+    const oneBlock = chosen.every((start, i) => !i || minutes(start) === minutes(chosen[i - 1]) + 30);
+    const bookable = answer.verdict === 'ok' && oneBlock;
+    if (bookable) lines.push('✅ RBS allows this. Not booked yet.', 'How many people? Tap to continue.');
+    else if (answer.verdict === 'ok') lines.push('✅ RBS allows this, but I book one unbroken block at a time.');
     else if (answer.verdict === 'refused') lines.push(`❌ ${REFUSED[answer.reason]?.(answer.value) ?? 'RBS refuses this.'}`);
     else lines.push('RBS gave an answer I do not recognise, so I cannot say if this is allowed.');
     if (answer.credits_minutes !== undefined) lines.push(allowance(answer));
@@ -196,8 +220,63 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     // The reading no longer matches RBS, so the next screen reads again.
     if (answer.reason === 'taken' || answer.reason === 'credits') readings.delete(date);
     const change = button('« Change times', `r|${date}|${code}|${value}`);
-    return { text: lines.join('\n'),
-      rows: [...(answer.verdict === 'refused' ? [] : [[rbsLink]]), [change, daysButton]] };
+    const people = Array.from({ length: Math.min(room.capacity ?? 8, 8) }, (_, i) =>
+      button(String(i + 1), `p|${date}|${code}|${value}|${i + 1}`));
+    return { text: lines.join('\n'), rows: [
+      ...(bookable ? spread(people, 4) : answer.verdict === 'refused' ? [] : [[rbsLink]]),
+      [change, daysButton]] };
+  }
+
+  // The last screen before booking: everything spelled out, and one button per purpose.
+  async function review(date, code, value, count) {
+    const { result, room, starts, gone } = await pick(date, code);
+    const chosen = result.starts?.filter(start => ticked(decode(value), start)) ?? [];
+    const attendees = Number(count);
+    if (!chosen.length || !attendees || chosen.some(start => !starts.includes(start))) return gone;
+    const id = offer({ date, room: code, slots: chosen, attendees, name: room });
+    return {
+      text: [title(room, date), `${freeRanges(chosen)} (${duration(chosen.length)})`, `${attendees} people`, '',
+        'Book it? Tap the purpose. This makes a real booking.'].join('\n'),
+      rows: [...PURPOSES.map((purpose, i) => [button(`📌 Book · ${purpose}`, `b|${date}|${id}|${i}`)]),
+        [button('« Change times', `r|${date}|${code}|${value}`), daysButton]],
+    };
+  }
+
+  const done = rows => [...rows, [button('My bookings', 'my'), daysButton]];
+
+  async function reserve(date, id, purpose) {
+    const choice = offers.get(id);
+    offers.delete(id); // One tap, one attempt.
+    if (!choice || now() - choice.at >= OFFER_MS || !PURPOSES[purpose]) {
+      return { text: 'That Book button was already used or has expired. Check My bookings, or choose the time again.',
+        rows: done([]) };
+    }
+    const { room, slots, attendees, name } = choice;
+    const head = [title(name, date), `${freeRanges(slots)} (${duration(slots.length)})`, ''];
+    const unclear = { text: [...head, '⚠ I could not confirm whether this was booked.',
+      'Check My bookings before trying again. I will not retry.'].join('\n'), rows: done([[rbsLink]]) };
+    let answer;
+    try {
+      answer = await rbs('book', { room, date, slots, attendees, purpose: PURPOSES[purpose] });
+    } catch (error) {
+      // These are refused before anything reaches RBS; anything else may have happened mid-booking.
+      if (['BOOKING_NOT_ALLOWED', 'BUSY', 'LOGIN_BLOCKED', 'NOT_CONFIGURED', 'ROOM_NOT_FOUND', 'ROOM_NOT_BOOKABLE']
+        .includes(error.code) ||
+        error.code?.startsWith('INVALID')) throw error;
+      report(new Error(`Booking outcome unknown: ${error.code ?? error.name}`));
+      return unclear;
+    } finally {
+      readings.delete(date);
+    }
+    if (answer.status === 'booked') {
+      return { text: [...head, `✅ BOOKED (${answer.state}).`, `${attendees} people · ${PURPOSES[purpose]}`].join('\n'),
+        rows: done([]) };
+    }
+    if (answer.status === 'refused') {
+      return { text: [...head, `❌ Not booked. ${REFUSED[answer.reason]?.() ?? 'RBS refused.'}`].join('\n'),
+        rows: done([]) };
+    }
+    return unclear;
   }
 
   async function bookings() {
@@ -216,13 +295,14 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
       readings.delete(date);
       return [true, () => day(date, ...args)];
     }
-    const build = { d: day, r: room, c: confirm }[kind];
-    // Confirm always asks RBS, so it always waits.
-    return build && date ? [kind === 'c' || !fresh(date), () => build(date, ...args)] : [false, home];
+    const build = { d: day, r: room, c: confirm, p: review, b: reserve }[kind];
+    // Confirm and Book always ask RBS, so they always wait.
+    return build && date ? [kind === 'c' || kind === 'b' || !fresh(date), () => build(date, ...args)] : [false, home];
   }
 
   const keyboard = screen => ({ inline_keyboard: screen.rows });
 
+  const inFlight = new Set(); // Offers being booked right now; further taps on them are ignored.
   let newest; // The newest tap or message; answers to older ones are discarded.
   let newestOn; // The message that tap was on, if it was a tap.
 
@@ -250,6 +330,10 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     const data = press?.data ?? (command === '/bookings' ? 'my' : 'menu');
     // A booked time on the picker: tapping it does nothing, and must not cancel what is loading.
     if (data === 'x') return;
+    const booking = data.startsWith('b|') ? data.split('|')[2] : undefined;
+    // A second tap while booking changes nothing and must not suggest nothing was sent.
+    if (inFlight.has(booking)) return;
+    if (booking) inFlight.add(booking);
     const turn = Symbol();
     newest = turn;
     newestOn = press && message.message_id;
@@ -258,8 +342,8 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     // The screen on display. A typed message starts a new one.
     let current = press && { id: message.message_id, photo: Boolean(message.photo) };
     // Keeps one screen in the chat: text is edited in place; a picture has to be sent anew.
-    const show = async screen => {
-      if (newest !== turn) return;
+    const show = async (screen, always) => {
+      if (newest !== turn && !always) return;
       if (current && !current.photo && !screen.photo) {
         return telegram('editMessageText', { chat_id, message_id: current.id,
           text: screen.text.slice(0, 4000), reply_markup: keyboard(screen) }).catch(error => {
@@ -276,16 +360,25 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
       if (old) await telegram('deleteMessage', { chat_id, message_id: old.id }).catch(() => {});
     };
     try {
-      if (slow) await show({ text: 'Checking RBS, about 20 seconds...', rows: [] });
-      await show(await build());
+      const waiting = booking ? 'Booking, please wait. Do not tap again...' :
+        'Checking RBS, about 20 seconds...';
+      if (slow) await show({ text: waiting, rows: [] });
+      const screen = await build();
+      // Overtaken: the outcome of a booking is still delivered, as its own message.
+      if (booking && newest !== turn && current?.id === newestOn) current = undefined;
+      await show(screen, Boolean(booking));
       // Overtaken while waiting: remove "Checking RBS...", unless the newer tap is using that message.
-      if (slow && newest !== turn && current?.id && current.id !== newestOn) {
+      if (slow && !booking && newest !== turn && current?.id && current.id !== newestOn) {
         await telegram('deleteMessage', { chat_id, message_id: current.id }).catch(() => {});
       }
     } catch (error) {
       if (!(error instanceof RbsError)) report(error);
-      await show({ text: MESSAGES[error.code] ?? 'Something went wrong. Use the website if it persists.',
-        rows: [[daysButton]] }).catch(report);
+      const fallback = booking ? 'Something went wrong. Check My bookings before trying again.' :
+        'Something went wrong. Use the website if it persists.';
+      await show({ text: MESSAGES[error.code] ?? fallback,
+        rows: [[...(booking ? [button('My bookings', 'my')] : []), daysButton]] }, Boolean(booking)).catch(report);
+    } finally {
+      inFlight.delete(booking);
     }
   };
 }

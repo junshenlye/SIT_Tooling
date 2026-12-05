@@ -18,7 +18,7 @@ try {
   }
   process.env.RBS_URL ||= settings.RBS_URL ?? '';
   process.env.RBS_TOKEN ||= settings.RBS_TOKEN ?? '';
-  const rbs = await connect();
+  const rbs = await connect({ booking: true });
 
   // A picture has to be uploaded as a form; everything else is JSON.
   function encode({ photo, ...body }) {

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createClient } from '../client/index.js';
+import { sameBooking } from '../core/book.js';
 import { creditsLeft } from '../core/rules.js';
 import { createSession } from '../core/session.js';
 import { today } from '../core/time.js';
@@ -14,6 +15,7 @@ import { createService } from '../server/service.js';
 import { fakeSit } from './helpers/fake-sit.js';
 
 const token = 'test-token-'.padEnd(40, 'x');
+const bookToken = 'test-book-'.padEnd(40, 'y');
 const date = today(new Date(Date.now() + 2 * 86_400_000));
 const search = { date, from: '14:00', to: '15:00' };
 const sit = fakeSit();
@@ -30,7 +32,7 @@ before(async () => {
     blockFile: join(directory, 'block.json'),
     credentials: async () => ({ username: 'student@example.test', password: 'test-only-password' }) };
   session = createSession(options);
-  server = createHttpServer({ service: createService({ session, cacheMs: 0 }), token });
+  server = createHttpServer({ service: createService({ session, cacheMs: 0 }), token, bookToken });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   url = `http://127.0.0.1:${server.address().port}`;
   call = createClient({ url, token });
@@ -71,6 +73,67 @@ test('asks RBS whether chosen half hours are allowed, sending what its own page 
   delete sit.state.rule;
   assert.equal((await call('check', { ...input, slots: ['16:00'] })).reason, 'taken');
   await assert.rejects(call('check', { ...input, slots: [] }), { code: 'INVALID_TIME' });
+});
+
+const wanted = () => ({ room: 'E2-01-01-DRa', date, slots: ['14:00', '14:30'], attendees: 2, purpose: 'Study discussion' });
+const reset = () => Object.assign(sit.state, { saves: [], bookings: [], saveResult: 'success', recordSave: true,
+  confirmation: undefined, rule: undefined });
+
+test('a client without the booking token cannot book', async () => {
+  reset();
+  await assert.rejects(call('book', wanted()), { code: 'BOOKING_NOT_ALLOWED' });
+  await assert.rejects(createClient({ url, token, bookToken: 'wrong' })('book', wanted()), { code: 'BOOKING_NOT_ALLOWED' });
+  assert.equal(sit.state.saves.length, 0);
+});
+
+test('books once, and says booked only because the booking list shows it', async () => {
+  reset();
+  const booker = createClient({ url, token, bookToken });
+  const made = await booker('book', wanted());
+  assert.deepEqual([made.status, made.from, made.to, made.state], ['booked', '14:00', '15:00', 'Confirmed']);
+  assert.equal(sit.state.saves.length, 1);
+  assert.deepEqual(['NUM_ATTND', 'Purpose', 'supptList', 'OVERWRITE'].map(key => sit.state.saves[0].get(key)),
+    ['2', 'Study discussion', '[]', '0']);
+  assert.doesNotMatch(JSON.stringify(made), /example\.test/);
+});
+
+test('an unclear save is never repeated and never called a success', async () => {
+  const booker = createClient({ url, token, bookToken });
+  for (const [saveResult, recordSave] of [['drop', false], ['success', false]]) {
+    reset();
+    Object.assign(sit.state, { saveResult, recordSave });
+    assert.equal((await booker('book', wanted())).status, 'unconfirmed');
+    assert.equal(sit.state.saves.length, 1);
+  }
+});
+
+test('does not save when anything before it is not plainly fine', async () => {
+  const booker = createClient({ url, token, bookToken });
+  const cases = [
+    [{ rule: 'CheckQuota' }, 'credits'], [{ rule: 'SomethingNew' }, 'unknown'],
+    [{ confirmation: { ConflictSlotList: [{}] } }, 'confirmation'], [{ confirmation: { overwrite: true } }, 'confirmation'],
+    [{ confirmation: { numSppt: 1 } }, 'supporter'], [{ confirmation: { AvailableSlotList: [] } }, 'confirmation'],
+  ];
+  for (const [change, reason] of cases) {
+    reset();
+    Object.assign(sit.state, change);
+    const result = await booker('book', wanted());
+    assert.deepEqual([result.status, result.reason, sit.state.saves.length], ['refused', reason, 0]);
+  }
+  reset();
+  await assert.rejects(booker('book', { ...wanted(), slots: ['14:00', '15:00'] }), { code: 'INVALID_TIME' });
+  await assert.rejects(booker('book', { ...wanted(), attendees: 0 }), { code: 'INVALID_ATTENDEES' });
+  assert.equal(sit.state.saves.length, 0);
+  reset();
+});
+
+test('matches a dashboard row only on the same room, day and times', () => {
+  const want = { room: 'E6-04-05-DR303', date: '2026-12-07', from: '14:00', to: '15:00' };
+  const row = { room: 'E6-04-05-DR303', date: '07 Dec 2026', time: '2:00 PM - 3:00 PM', status: 'Confirmed' };
+  assert.ok(sameBooking(row, want));
+  assert.ok(sameBooking({ ...row, date: 'Mon, 7 December 2026', time: '14:00-15:00' }, want));
+  for (const other of [{ date: '08 Dec 2026' }, { time: '14:00 - 15:30' }, { room: 'E6-04-06-DR304' },
+    { status: 'Cancelled' }]) assert.ok(!sameBooking({ ...row, ...other }, want));
 });
 
 test('reads the allowance the way the RBS page shows it', () => {

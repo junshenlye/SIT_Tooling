@@ -118,9 +118,50 @@ test('ticking half hours then Confirm asks RBS, and books nothing', async () => 
   await choose('Confirm 2 h');
   assert.deepEqual(bot.calls.at(-1), ['check',
     { room: 'E6-04-05-DR303', date: '2026-12-06', slots: ['07:00', '07:30', '14:00', '14:30'] }]);
-  assert.match(screen().text, /RBS allows this\. NOT booked[^]*Allowance left: 240 min/);
+  // Two separate blocks are allowed by RBS, but not bookable from here.
+  assert.match(screen().text, /one unbroken block at a time[^]*Allowance left: 240 min/);
   await choose('« Change times');
   assert.match(screen().text, /Selected: 07:00–08:00, 14:00–15:00/);
+});
+
+// Ticks 07:00-08:00 and confirms, leaving the bot on the "how many people" screen.
+const confirmed = async book => {
+  const bot = setup(async (route, body) => route === 'check' ? { verdict: 'ok', credits_minutes: 240 } :
+    route === 'book' ? book(body) : reading(body.date));
+  await bot.tap('c|2026-12-06|E6-04-05-DR303|3');
+  const button = label => bot.buttons().find(entry => entry.text.includes(label)).callback_data;
+  return { ...bot, button, booked: () => bot.calls.filter(call => call[0] === 'book') };
+};
+
+test('booking takes a person-count tap and a Book tap, and one Book button books once', async () => {
+  const bot = await confirmed(() => ({ status: 'booked', state: 'Confirmed' }));
+  await bot.tap(bot.button('4'));
+  assert.match(bot.last().text, /07:00–08:00[^]*4 people[^]*makes a real booking/);
+  assert.equal(bot.booked().length, 0);
+  const book = bot.button('Study discussion');
+  assert.ok(Buffer.byteLength(book) <= 64);
+  await Promise.all([bot.tap(book), bot.tap(book)]);
+  assert.deepEqual(bot.booked(), [['book', { room: 'E6-04-05-DR303', date: '2026-12-06', slots: ['07:00', '07:30'],
+    attendees: 4, purpose: 'Study discussion' }]]);
+  assert.ok(bot.sent.some(entry => /✅ BOOKED/.test(entry.text)), 'the outcome is delivered despite the second tap');
+  await bot.tap(book);
+  assert.equal(bot.booked().length, 1);
+  assert.match(bot.last().text, /already used or has expired/);
+});
+
+test('a booking that may or may not have happened is never reported as done or failed', async () => {
+  for (const outcome of [() => ({ status: 'unconfirmed' }), () => { throw new RbsError('TIMEOUT', 'x'); },
+    () => { throw new RbsError('SERVER_UNREACHABLE', 'x'); }]) {
+    const bot = await confirmed(outcome);
+    await bot.tap(bot.button('2'));
+    await bot.tap(bot.button('Study'));
+    assert.match(bot.last().text, /could not confirm[^]*will not retry/);
+    assert.equal(bot.booked().length, 1);
+  }
+  const refused = await confirmed(() => ({ status: 'refused', reason: 'doublebooking' }));
+  await refused.tap(refused.button('2'));
+  await refused.tap(refused.button('Project'));
+  assert.match(refused.last().text, /Not booked[^]*double booking/);
 });
 
 test('more than the weekly allowance cannot be confirmed', async () => {
@@ -235,10 +276,10 @@ test('the bot drives a real server and browser against the fake SIT', async t =>
     blockFile: join(directory, 'b.json'),
     credentials: async () => ({ username: 'student@example.test', password: 'test-only-password' }) });
   const token = 'test-token-'.padEnd(40, 'x');
-  const server = createHttpServer({ service: createService({ session }), token });
+  const server = createHttpServer({ service: createService({ session }), token, bookToken: token });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => { server.close(); await session.close(); await rm(directory, { recursive: true, force: true }); });
-  const bot = setup(createClient({ url: `http://127.0.0.1:${server.address().port}`, token }));
+  const bot = setup(createClient({ url: `http://127.0.0.1:${server.address().port}`, token, bookToken: token }));
   const day = today(new Date(Date.now() + 2 * 86_400_000));
   await bot.tap(`d|${day}`);
   const picture = bot.sent.findLast(entry => entry.method === 'sendPhoto');
@@ -250,5 +291,9 @@ test('the bot drives a real server and browser against the fake SIT', async t =>
   await choose('14:00');
   await choose('Confirm 30 min');
   assert.match(bot.sent.findLast(entry => entry.text).text, /RBS allows this/);
+  await choose('2');
+  await choose('📌 Book · Study discussion');
+  assert.match(bot.sent.findLast(entry => entry.text).text, /✅ BOOKED \(Confirmed\)/);
+  assert.equal(sit.state.saves.length, 1);
   assert.equal(sit.state.passwords, 1);
 });

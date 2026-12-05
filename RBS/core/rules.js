@@ -66,7 +66,8 @@ export async function readCredits(page, room, query) {
   }
 }
 
-export async function checkSlots(page, query) {
+// Finds the room, ticks the slots and asks RBS about them. Shared by the check and by booking.
+export async function prepare(page, query) {
   const search = await searchRooms(page, query);
   const room = search.rooms.find(row => String(row.RSRC_NAME).trim().toUpperCase() === query.room.toUpperCase());
   if (!room) throw new RbsError('ROOM_NOT_FOUND', `RBS did not list "${query.room}" for that date and time.`);
@@ -76,7 +77,7 @@ export async function checkSlots(page, query) {
   if (!Array.isArray(rows) || !rows.length) throw new RbsError('UNVERIFIED', 'RBS returned no slots for that room.');
   const head = { ...describe(room), date: query.date, slots: query.slots, checked_at: new Date().toISOString() };
   const list = slotList(rows, query.slots);
-  if (!list) return { ...head, verdict: 'refused', reason: 'taken' };
+  if (!list) return { head, room, verdict: { verdict: 'refused', reason: 'taken' } };
   const last = rows.at(-1);
   const credits = creditsLeft(rows);
   if (credits !== undefined) head.credits_minutes = credits;
@@ -85,5 +86,10 @@ export async function checkSlots(page, query) {
     Date: date, SlotList: JSON.stringify(list), MaxBkgRuleVal: last.AllowMaxNumBooking, IS_SLD: room.IS_SLD,
     IS_StudentLeader: last.IS_StudentLeader,
   });
-  return { ...head, ...verdict(reply) };
+  return { head, room, list, verdict: verdict(reply) };
+}
+
+export async function checkSlots(page, query) {
+  const { head, verdict: answer } = await prepare(page, query);
+  return { ...head, ...answer };
 }

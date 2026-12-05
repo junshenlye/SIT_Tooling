@@ -1,8 +1,8 @@
 # RBS
 
-SIT Resource Booking System, discussion rooms. **Read-only: it does not book or cancel yet.**
+SIT Resource Booking System, discussion rooms. **Only the Telegram bot can book. Nothing can cancel.**
 
-    core/     sign-in and RBS reads. Only the server imports the browser parts.
+    core/     sign-in, RBS reads and the one booking step. Only the server imports the browser parts.
     server/   the one process that touches RBS: HTTP API, token, single queue
     client/   how every interface calls the server
     cli/      deterministic command line
@@ -34,7 +34,7 @@ With the server running and `.env` filled in:
 
     npm run verify
 
-It only reads. Compare the rooms and booking count it prints with the website. User flows: [docs/FLOWS.md](../docs/FLOWS.md).
+`verify` only reads. Compare the rooms and booking count it prints with the website. User flows: [docs/FLOWS.md](../docs/FLOWS.md).
 
 ## Clients on another machine
 

@@ -64,6 +64,15 @@ export function createService({ session, queue = createQueue(), cacheMs = 30_000
       const { task } = actions.check(input);
       return locked(() => session.run(task));
     },
+    // Never cached or shared: each call is one deliberate booking.
+    async book(input) {
+      const { task } = actions.book(input);
+      try {
+        return await locked(() => session.run(task));
+      } finally {
+        cache.clear();
+      }
+    },
     async bookings(input) {
       const { task } = actions.bookings(input);
       return locked(() => session.run(task));

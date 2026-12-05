@@ -21,8 +21,6 @@ Commands: `/day` and `/bookings`. Anything else shows the day picker. No step ne
   removes `Confirm`.
 - `Confirm` asks RBS's own rule check, the one its page runs before its confirmation box. It saves nothing.
   An answer the bot does not recognise is never shown as allowed.
-- Booking still happens on the RBS website.
-
 ### Rules seen on real RBS (5 Dec 2026, discussion rooms)
 
 | Choice | RBS's rule check said |
@@ -58,18 +56,19 @@ Call the server API. Never open RBS yourself: the server's queue is the only loc
 | RBS or server down | Use the website |
 | Server machine off | Nothing: the bot cannot reply |
 
-## Booking (not built)
+## Booking (Telegram only)
 
-The requests RBS uses to book have not been observed. Record them once:
+After `Confirm` says RBS allows it: tap the number of people, then `Book · Study discussion` or
+`Book · Project meeting`. That tap makes a real booking.
 
-    cd RBS        # with the server stopped
-    npm run capture-booking
+1. One unbroken block per booking.
+2. The `Book` button works once and expires after 5 minutes.
+3. Inside the server's lock: RBS rule check, permission, confirmation step, then save. Anything unexpected
+   before the save (a conflict, a supporter, a purpose category) stops it.
+4. The save is sent at most once and never retried.
+5. `BOOKED` is shown only when the booking appears in your bookings list. Otherwise the bot says it could not
+   confirm and tells you to check.
+6. Booking needs a second token (`book-token` in the data folder, or `RBS_BOOK_TOKEN`). Only the bot sends it;
+   the agent and command line cannot book.
 
-Then booking should follow these rules:
-
-1. **Prepare, then confirm.** Prepare returns one room, time and a single-use ID that expires in minutes.
-2. **A person confirms** with a button. The agent can prepare but not confirm, which needs a second token.
-3. **Re-check inside the lock** immediately before booking.
-4. **Never retry a booking.** If the outcome is unclear, say so and check the bookings list.
-5. **Report success only** once the booking appears in that list.
-6. The existing read tasks are repeated after re-login; a booking must not go through that path.
+Not yet seen on real RBS: a save, and how a saved booking appears in the list. Cancelling is not built.

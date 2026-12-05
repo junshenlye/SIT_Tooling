@@ -1,4 +1,4 @@
-// Read-only requests, sent from inside the signed-in RBS page.
+// Requests sent from inside the signed-in RBS page. All are reads except BookingSaving.
 import { ORIGIN, RbsError } from './config.js';
 import { portalDate } from './time.js';
 
@@ -13,11 +13,15 @@ const READ_PATHS = new Set([
   '/MRB002/ResourceReload',
   '/SRB001/GetTimeSlotListByresidNdatetime',
   '/SRB001/CheckSingleBookingRule', // RBS's rule check before its confirmation box. Saves nothing.
+  '/SRB001/GetPermissionByIDs',
+  // Used only by core/book.js:
+  '/SRB001/NormalBookingConfirmation', // Fills the confirmation box. Saves nothing.
+  '/SRB001/BookingSaving', // BOOKS. Never repeat it.
 ]);
 
-export async function post(page, path, data = {}, { text = false } = {}) {
-  if (!READ_PATHS.has(path)) throw new RbsError('BLOCKED_REQUEST', 'Only known read requests are allowed.');
-  const reply = await page.evaluate(async ({ path, data, origin }) => {
+export async function post(page, path, data = {}, { text = false, keep } = {}) {
+  if (!READ_PATHS.has(path)) throw new RbsError('BLOCKED_REQUEST', 'Only known requests are allowed.');
+  const reply = await page.evaluate(async ({ path, data, origin, keep }) => {
     const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value;
     if (location.origin !== origin || !token) return { error: 'LOGIN_REQUIRED' };
     const body = new URLSearchParams({ __RequestVerificationToken: token });
@@ -33,11 +37,18 @@ export async function post(page, path, data = {}, { text = false } = {}) {
       });
       if (response.type === 'opaqueredirect' || [401, 403].includes(response.status)) return { error: 'LOGIN_REQUIRED' };
       if (!response.ok) return { error: 'PORTAL_UNAVAILABLE' };
-      return { body: await response.text() };
+      let text = await response.text();
+      // Only the named fields leave the page.
+      if (keep) {
+        const all = JSON.parse(text);
+        text = JSON.stringify(typeof all === 'object' && all ?
+          Object.fromEntries(keep.map(key => [key, all[key]])) : { result: all });
+      }
+      return { body: text };
     } catch {
       return { error: 'PORTAL_UNAVAILABLE' };
     }
-  }, { path, data, origin: ORIGIN });
+  }, { path, data, origin: ORIGIN, keep });
 
   if (reply.error === 'LOGIN_REQUIRED') throw new RbsError('LOGIN_REQUIRED', 'The RBS session has expired.');
   if (reply.error) throw new RbsError(reply.error, 'RBS did not answer the request. Try again shortly.');

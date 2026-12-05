@@ -1,4 +1,5 @@
 // Each action checks its input first, then returns the read to run on a signed-in page.
+import { book, bookQuery } from './book.js';
 import { bookingStatus, listBookings } from './bookings.js';
 import { RbsError } from './config.js';
 import { overview } from './overview.js';
@@ -39,6 +40,11 @@ export const actions = {
     validateWindow({ date, from, to });
     const query = { room: roomCode(room), date, from, to, slots: picked };
     return { query, task: page => checkSlots(page, query) };
+  },
+  book(input) {
+    const query = bookQuery(input, actions.check(input).query);
+    const attempt = {}; // Shared by every run of this task, so a save is sent once at most.
+    return { query, task: page => book(page, query, attempt) };
   },
   bookings({ filter } = {}) {
     const query = { filter: bookingStatus(filter) };

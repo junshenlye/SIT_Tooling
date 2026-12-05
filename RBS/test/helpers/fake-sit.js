@@ -2,7 +2,8 @@
 import { LOGIN_HOST, ORIGIN } from '../../core/config.js';
 
 export function fakeSit({ rooms = ['a', 'b'] } = {}) {
-  const state = { passwords: 0, searches: 0, valid: new Set(), delay: 0, active: 0, overlap: 0 };
+  const state = { passwords: 0, searches: 0, valid: new Set(), delay: 0, active: 0, overlap: 0,
+    saves: [], bookings: [], saveResult: 'success', recordSave: true };
   const login = `https://${LOGIN_HOST}/adfs/ls/`;
 
   async function prepare(context) {
@@ -32,6 +33,33 @@ export function fakeSit({ rooms = ['a', 'b'] } = {}) {
       }
       if (url.pathname === '/') return signedIn ? html('home') : go(login);
       if (!signedIn) return route.fulfill({ status: 401, body: '' });
+      if (url.pathname === '/DHB001/DHB001Page') {
+        const rows = state.bookings.map(b => `<tr>${[b.room, b.date, b.time, '', 'study', 'Confirmed', 'BK1']
+          .map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('');
+        return html(`<table id="tblDashBoard" class="dataTable"><tbody>${rows ||
+          '<tr><td class="dt-empty">No data</td></tr>'}</tbody></table>`);
+      }
+      if (url.pathname === '/SRB001/GetPermissionByIDs') {
+        return route.fulfill({ json: { permission: [{ PRMSN: 1, APPRV_EXEMP: false, SUPPT_EXEMP: false }] } });
+      }
+      if (url.pathname === '/SRB001/NormalBookingConfirmation') {
+        const form = new URLSearchParams(request.postData());
+        state.confirming = form;
+        return route.fulfill({ json: { bookingType: 'normalbooking', numSppt: 0, overwrite: false,
+          ConflictSlotList: [], AvailableSlotList: [{ SlotDate: form.get('SearchDate') }],
+          spptList: [{ EMAIL: 'someone@example.test' }], ...state.confirmation } });
+      }
+      if (url.pathname === '/SRB001/BookingSaving') {
+        state.saves.push(new URLSearchParams(request.postData()));
+        if (state.saveResult === 'success' && state.recordSave) {
+          const slots = JSON.parse(state.confirming.get('SlotList'));
+          state.bookings.push({ room: `E2-01-01-DR${state.confirming.get('RSRC_ID')}`,
+            date: state.confirming.get('SearchDate'),
+            time: `${slots[0].SLT_Time} - ${slots.at(-1).SLT_Desc.split('-')[1]}` });
+        }
+        if (state.saveResult === 'drop') return route.abort();
+        return route.fulfill({ json: { result: state.saveResult, showdata: {} } });
+      }
       if (url.pathname === '/SRB001/SearchSRB001List') {
         state.searches++;
         state.overlap = Math.max(state.overlap, ++state.active);

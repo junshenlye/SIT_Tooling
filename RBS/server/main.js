@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { bookToken } from '../client/book-token.js';
 import { ENV_FILE } from '../core/config.js';
 import { readEnvFile } from '../core/login.js';
 import { createSession } from '../core/session.js';
@@ -12,7 +13,8 @@ try {
     console.error('A browser job would not stop. Exiting so the server can restart clean.');
     setTimeout(() => process.exit(1), 500);
   };
-  const server = createHttpServer({ service: createService({ session, onWedged }), token });
+  const server = createHttpServer({ service: createService({ session, onWedged }), token,
+    bookToken: await bookToken({ create: true }) });
   const host = process.env.RBS_HOST || '127.0.0.1';
   const port = Number(process.env.RBS_PORT || 8787);
   server.on('error', error => {

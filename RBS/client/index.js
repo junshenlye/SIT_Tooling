@@ -2,6 +2,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { ENV_FILE, RbsError } from '../core/config.js';
+import { bookToken as tokenForBooking } from './book-token.js';
 import { readEnvFile } from '../core/login.js';
 
 const CLIENT_FILE = join(homedir(), '.config', 'sit-rbs', 'client.env');
@@ -18,7 +19,7 @@ export async function clientSettings(env = process.env, files = [CLIENT_FILE, EN
     allowHttp: env.RBS_ALLOW_HTTP === '1' };
 }
 
-export function createClient({ url, token, allowHttp = false }) {
+export function createClient({ url, token, bookToken, allowHttp = false }) {
   const base = new URL(url);
   if (base.protocol !== 'https:' && !LOCAL.has(base.hostname) && !allowHttp) {
     throw new RbsError('INSECURE_URL', 'Use https, an SSH tunnel to 127.0.0.1, or set RBS_ALLOW_HTTP=1 on a private network.');
@@ -31,7 +32,8 @@ export function createClient({ url, token, allowHttp = false }) {
       const limit = AbortSignal.timeout(route === 'plan' ? 290_000 : 200_000);
       response = await fetch(new URL(`/v1/${route}`, base), {
         method: 'POST', redirect: 'error', signal: signal ? AbortSignal.any([signal, limit]) : limit,
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json',
+          ...(route === 'book' && bookToken && { 'x-rbs-book-token': bookToken }) },
         body: JSON.stringify(body),
       });
       result = await response.json();
@@ -46,4 +48,6 @@ export function createClient({ url, token, allowHttp = false }) {
   };
 }
 
-export const connect = async () => createClient(await clientSettings());
+// Only an interface where a person confirms (the Telegram bot) asks for `booking`.
+export const connect = async ({ booking = false } = {}) => createClient({ ...await clientSettings(),
+  ...(booking && { bookToken: await tokenForBooking() }) });
