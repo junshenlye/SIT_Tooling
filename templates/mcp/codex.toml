@@ -2,4 +2,4 @@
 [mcp_servers.sit_rbs]
 command = "node"
 args = ["/path/to/SIT_Tooling/RBS/mcp/server.js"]
-tool_timeout_sec = 300
+tool_timeout_sec = 600

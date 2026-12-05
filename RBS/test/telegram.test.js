@@ -261,6 +261,51 @@ test('a slow server is reported as a timeout, not as unreachable', async t => {
   await assert.rejects(call('find'), { code: 'TIMEOUT' });
 });
 
+const mine = { bookings: [
+  { bookingId: 'BKG00000001', room: 'E6-04-05-DR303', date: '05 Dec 2026', time: '16:00-17:00',
+    status: 'Confirmed', purpose: 'secret purpose', cancellable: true },
+  { bookingId: 'BKG00000002', room: 'E2-03-07-DR209', date: '06 Dec 2026', time: '09:00-10:00',
+    status: 'Confirmed', purpose: 'study', cancellable: false },
+] };
+
+test('cancelling takes a Cancel tap and a Yes tap, and one Yes cancels once', async () => {
+  const bot = setup(async route => route === 'bookings' ? mine :
+    { status: 'cancelled', state: 'Cancelled With Penalty' });
+  await bot.say('/bookings');
+  assert.doesNotMatch(bot.last().text, /secret purpose|BKG/);
+  assert.deepEqual(bot.buttons().map(b => b.text), ['✖ Cancel 05 Dec 16:00 DR303', '« Days']);
+  await bot.tap(bot.buttons()[0].callback_data);
+  assert.match(bot.last().text, /Cancel this booking on RBS\?/);
+  assert.equal(bot.calls.filter(([route]) => route === 'cancel').length, 0);
+  const yes = bot.buttons()[0].callback_data;
+  await Promise.all([bot.tap(yes), bot.tap(yes)]);
+  await bot.tap(yes);
+  assert.deepEqual(bot.calls.filter(([route]) => route === 'cancel').map(([, body]) => body),
+    [{ bookingId: 'BKG00000001', reason: 'Plans changed' }]);
+  assert.ok(bot.sent.some(entry => /✅ CANCELLED[\s\S]*Cancelled With Penalty/.test(entry.text)));
+});
+
+test('a cancellation that may or may not have happened is never reported as done or failed', async () => {
+  const bot = setup(async route => {
+    if (route === 'bookings') return mine;
+    throw new RbsError('TIMEOUT', 'slow');
+  });
+  await bot.say('/bookings');
+  await bot.tap(bot.buttons()[0].callback_data);
+  await bot.tap(bot.buttons()[0].callback_data);
+  assert.match(bot.last().text, /could not confirm whether this was cancelled/);
+});
+
+test('a choice that strands a lone half hour cannot be confirmed', async () => {
+  const bot = setup();
+  // DR303 is booked from 15:00. Ticking 14:00 leaves 14:30 on its own.
+  await bot.tap(`r|2026-12-06|E6-04-05-DR303|${(2 ** 14).toString(36)}`);
+  assert.match(bot.last().text, /lone 30-minute gap/);
+  assert.ok(!bot.buttons().some(entry => /^Confirm/.test(entry.text)));
+  await bot.tap(`r|2026-12-06|E6-04-05-DR303|${(2 ** 14 + 2 ** 15).toString(36)}`);
+  assert.ok(bot.buttons().some(entry => entry.text === 'Confirm 1 h'));
+});
+
 test('the bot drives a real server and browser against the fake SIT', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'sit-bot-'));
   const sit = fakeSit();

@@ -1,8 +1,8 @@
 # RBS
 
-SIT Resource Booking System, discussion rooms. **Only the Telegram bot can book. Nothing can cancel.**
+SIT Resource Booking System, discussion rooms. **The Telegram bot and the laptop agent can book and cancel. The command line only reads.**
 
-    core/     sign-in, RBS reads and the one booking step. Only the server imports the browser parts.
+    core/     sign-in, RBS reads, and the booking and cancelling steps. Only the server imports the browser parts.
     server/   the one process that touches RBS: HTTP API, token, single queue
     client/   how every interface calls the server
     cli/      deterministic command line
@@ -45,7 +45,17 @@ A client needs only the server address and token, never the SIT password. Put th
 
 Reach a remote server through an SSH tunnel (`ssh -N -L 8787:127.0.0.1:8787 homelab`). Plain `http` to any other host is refused unless `RBS_ALLOW_HTTP=1`.
 
-For MCP, point your client at `node /absolute/path/to/RBS/mcp/server.js`. See [templates/mcp](../templates/mcp/).
+## Laptop agent
+
+For booking in bulk or to a pattern ("every Tue and Thu 2-4pm until exams"). With the server running:
+
+    claude mcp add sit-rbs -- node /absolute/path/to/RBS/mcp/server.js
+
+Other clients: see [templates/mcp](../templates/mcp/). The agent prepares a list, you say yes, it books.
+Leave `rbs_book_plan` and `rbs_cancel_bookings` on "ask every time": that prompt is your last check.
+
+Booking and cancelling also need the second token. On the server's own machine it is found by itself.
+Elsewhere, add `RBS_BOOK_TOKEN=...` (the contents of `book-token` in the server's data folder) to `client.env`.
 
 ## Behaviour
 
@@ -58,4 +68,4 @@ For MCP, point your client at `node /absolute/path/to/RBS/mcp/server.js`. See [t
 
 The server types the password only into `fs.singaporetech.edu.sg`, once per attempt. A rejected password or an extra verification step blocks further attempts until `unlock`, run on the server.
 
-`session.json` (in `~/.local/share/sit-rbs/`, or `deploy/data/`) keeps RBS cookies so most requests skip sign-in. Neither it nor `.env` is encrypted: anything running as that user can read them. The token gives full access to your bookings view, so treat it like a password. Results returned to an agent go to that agent's model provider.
+`session.json` (in `~/.local/share/sit-rbs/`, or `deploy/data/`) keeps RBS cookies so most requests skip sign-in. Neither it nor `.env` is encrypted: anything running as that user can read them. The token gives full access to your bookings view, and with the booking token it can book and cancel, so treat both like passwords. Results returned to an agent go to that agent's model provider.

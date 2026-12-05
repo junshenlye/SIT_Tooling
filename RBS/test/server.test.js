@@ -77,7 +77,8 @@ test('asks RBS whether chosen half hours are allowed, sending what its own page 
 
 const wanted = () => ({ room: 'E2-01-01-DRa', date, slots: ['14:00', '14:30'], attendees: 2, purpose: 'Study discussion' });
 const reset = () => Object.assign(sit.state, { saves: [], bookings: [], saveResult: 'success', recordSave: true,
-  confirmation: undefined, rule: undefined });
+  confirmation: undefined, rule: undefined, slots: undefined, cancels: [], cancelResult: 'success',
+  keepCancelled: false, cancelPage: undefined });
 
 test('a client without the booking token cannot book', async () => {
   reset();
@@ -127,13 +128,76 @@ test('does not save when anything before it is not plainly fine', async () => {
   reset();
 });
 
-test('lists a booking that arrives after the table has drawn its empty row', async () => {
+const held = () => [
+  { id: 'BKG00000001', room: 'E2-01-01-DRa', date: '05 Dec 2026', time: '13:30-14:00' },
+  { id: 'BKG00000002', room: 'E2-01-01-DRb', date: '06 Dec 2026', time: '09:00-10:00' },
+];
+const booker = () => createClient({ url, token, bookToken });
+const drop = () => ({ bookingId: 'BKG00000001', reason: 'Plans changed' });
+
+test('lists every booking as plain text, and says which can be cancelled', async () => {
   reset();
   assert.equal((await call('bookings', {})).bookings.length, 0);
-  sit.state.bookings = [{ room: 'E2-01-01-DRa', date: '05 Dec 2026', time: '13:30-14:00' }];
+  sit.state.bookings = Array.from({ length: 12 }, (_, i) => ({ room: 'E2-01-01-DRa', date: '05 Dec 2026',
+    time: '13:30-14:00', locked: i === 11 }));
   const { bookings } = await call('bookings', {});
-  assert.deepEqual(bookings.map(b => [b.room, b.time, b.status, b.bookingId]), [['E2-01-01-DRa', '13:30-14:00', 'Confirmed', 'BK1']]);
+  assert.equal(bookings.length, 12);
+  assert.deepEqual([bookings[0].purpose, bookings[0].status, bookings[0].cancellable], ['study', 'Confirmed', true]);
+  assert.equal(bookings[11].cancellable, false);
+});
+
+test('a client without the booking token cannot cancel', async () => {
   reset();
+  sit.state.bookings = held();
+  await assert.rejects(createClient({ url, token })('cancel', drop()), { code: 'BOOKING_NOT_ALLOWED' });
+  assert.equal(sit.state.cancels.length, 0);
+});
+
+test('cancels once, and says cancelled only because the booking list shows it', async () => {
+  reset();
+  sit.state.bookings = held();
+  const result = await booker()('cancel', drop());
+  assert.deepEqual([result.status, result.room], ['cancelled', 'E2-01-01-DRa']);
+  assert.equal(sit.state.cancels.length, 1);
+  assert.equal(sit.state.cancels[0].get('reason'), 'Plans changed');
+  assert.equal(result.state, 'Cancelled With Penalty');
+  assert.deepEqual(sit.state.bookings.map(b => b.status), ['Cancelled With Penalty', undefined]);
+  const again = await booker()('cancel', drop());
+  assert.deepEqual([again.status, again.reason], ['refused', 'not_cancellable']);
+  assert.equal(sit.state.cancels.length, 1);
+});
+
+test('sends no cancellation for an unknown, locked or mismatched booking', async () => {
+  reset();
+  sit.state.bookings = held();
+  sit.state.cancelPage = 'E2-01-01-DRb 06 Dec 2026';
+  assert.equal((await booker()('cancel', drop())).reason, 'page');
+  sit.state.cancelPage = undefined;
+  sit.state.bookings[0].locked = true;
+  assert.equal((await booker()('cancel', drop())).reason, 'not_cancellable');
+  assert.equal((await booker()('cancel', { ...drop(), bookingId: 'BKG99999999' })).reason, 'not_found');
+  await assert.rejects(booker()('cancel', { ...drop(), reason: '' }), { code: 'INVALID_REASON' });
+  assert.equal(sit.state.cancels.length, 0);
+});
+
+test('an unclear cancellation is never repeated and never called a success', async () => {
+  for (const [cancelResult, keepCancelled, status] of
+    [['success', true, 'unconfirmed'], ['drop', true, 'unconfirmed'], ['drop', false, 'cancelled'], ['fail', false, 'refused']]) {
+    reset();
+    Object.assign(sit.state, { bookings: held(), cancelResult, keepCancelled });
+    assert.equal((await booker()('cancel', drop())).status, status, cancelResult);
+    assert.equal(sit.state.cancels.length, 1);
+  }
+});
+
+test('refuses a choice that would strand a lone half hour, before booking anything', async () => {
+  reset();
+  sit.state.slots = [['1400', 1], ['1430', 1], ['1500', 3]];
+  const one = { ...wanted(), slots: ['14:00'] };
+  assert.equal((await call('check', one)).reason, 'lone_gap');
+  assert.equal((await booker()('book', one)).reason, 'lone_gap');
+  assert.equal(sit.state.saves.length, 0);
+  assert.equal((await call('check', wanted())).verdict, 'ok');
 });
 
 test('matches a dashboard row only on the same room, day and times', () => {

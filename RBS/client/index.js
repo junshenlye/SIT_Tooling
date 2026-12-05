@@ -19,6 +19,11 @@ export async function clientSettings(env = process.env, files = [CLIENT_FILE, EN
     allowHttp: env.RBS_ALLOW_HTTP === '1' };
 }
 
+// Failures that mean a booking or cancellation was never sent to RBS. Anything else may have happened.
+export const NOTHING_SENT = new Set(['BOOKING_NOT_ALLOWED', 'BUSY', 'LOGIN_BLOCKED', 'NOT_CONFIGURED',
+  'ROOM_NOT_FOUND', 'ROOM_NOT_BOOKABLE']);
+export const wasNotSent = error => NOTHING_SENT.has(error.code) || Boolean(error.code?.startsWith('INVALID'));
+
 export function createClient({ url, token, bookToken, allowHttp = false }) {
   const base = new URL(url);
   if (base.protocol !== 'https:' && !LOCAL.has(base.hostname) && !allowHttp) {
@@ -33,7 +38,7 @@ export function createClient({ url, token, bookToken, allowHttp = false }) {
       response = await fetch(new URL(`/v1/${route}`, base), {
         method: 'POST', redirect: 'error', signal: signal ? AbortSignal.any([signal, limit]) : limit,
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json',
-          ...(route === 'book' && bookToken && { 'x-rbs-book-token': bookToken }) },
+          ...((route === 'book' || route === 'cancel') && bookToken && { 'x-rbs-book-token': bookToken }) },
         body: JSON.stringify(body),
       });
       result = await response.json();
@@ -48,6 +53,6 @@ export function createClient({ url, token, bookToken, allowHttp = false }) {
   };
 }
 
-// Only an interface where a person confirms (the Telegram bot) asks for `booking`.
+// Only an interface where a person says yes (the bot's buttons, or the agent app's prompt) asks for `booking`.
 export const connect = async ({ booking = false } = {}) => createClient({ ...await clientSettings(),
   ...(booking && { bookToken: await tokenForBooking() }) });

@@ -1,4 +1,4 @@
-// Requests sent from inside the signed-in RBS page. All are reads except BookingSaving.
+// Requests sent from inside the signed-in RBS page. All are reads except BookingSaving and SaveToCancel.
 import { ORIGIN, RbsError } from './config.js';
 import { portalDate } from './time.js';
 
@@ -14,6 +14,9 @@ const READ_PATHS = new Set([
   '/SRB001/GetTimeSlotListByresidNdatetime',
   '/SRB001/CheckSingleBookingRule', // RBS's rule check before its confirmation box. Saves nothing.
   '/SRB001/GetPermissionByIDs',
+  '/DHB001/GetDashBoardDataByStatus',
+  '/common/EncryptDecryptFunc', // Used by core/cancel.js to build the cancel page's address.
+  '/DHB001/SaveToCancel', // CANCELS. Used only by core/cancel.js. Never repeat it.
   // Used only by core/book.js:
   '/SRB001/NormalBookingConfirmation', // Fills the confirmation box. Saves nothing.
   '/SRB001/BookingSaving', // BOOKS. Never repeat it.
