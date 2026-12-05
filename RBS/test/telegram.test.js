@@ -7,7 +7,6 @@ import { createClient } from '../client/index.js';
 import { RbsError } from '../core/config.js';
 import { createSession } from '../core/session.js';
 import { today } from '../core/time.js';
-import { redactBody } from '../scripts/redact.js';
 import { createHttpServer } from '../server/http.js';
 import { createService } from '../server/service.js';
 import { createBot } from '../telegram/bot.js';
@@ -218,13 +217,6 @@ test('says when nothing could be checked or sign-in is blocked', async () => {
   const down = setup(async () => { throw new RbsError('LOGIN_BLOCKED', 'x'); });
   await down.tap('my');
   assert.match(down.last().text, /blocked/);
-});
-
-test('booking capture hides identifying values and keeps the shape', () => {
-  const masked = redactBody('__RequestVerificationToken=abc&RSRC_ID=42&SearchDate=5+Dec+2026' +
-    '&Purpose=study&Email=a%40b.test&blob=ZXlKaGJHY2lPaUpJVXpJ', 'application/x-www-form-urlencoded');
-  assert.deepEqual(masked, { __RequestVerificationToken: '<hidden>', RSRC_ID: '42', SearchDate: '5 Dec 2026',
-    Purpose: '<hidden>', Email: '<hidden>', blob: '<text 20>' });
 });
 
 test('tapping the same menu twice is not an error', async () => {

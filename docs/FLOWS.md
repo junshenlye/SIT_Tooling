@@ -71,4 +71,4 @@ After `Confirm` says RBS allows it: tap the number of people, then `Book · Stud
 6. Booking needs a second token (`book-token` in the data folder, or `RBS_BOOK_TOKEN`). Only the bot sends it;
    the agent and command line cannot book.
 
-Not yet seen on real RBS: a save, and how a saved booking appears in the list. Cancelling is not built.
+A real booking from the bot was reported `BOOKED` on 5 Dec 2026. Cancelling is not built: use the website.

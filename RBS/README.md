@@ -8,7 +8,7 @@ SIT Resource Booking System, discussion rooms. **Only the Telegram bot can book.
     cli/      deterministic command line
     mcp/      MCP server for agents on your laptop
     telegram/ button-only bot for the phone
-    scripts/  live check, and a recorder for building booking
+    scripts/  live check
     test/     unit tests, plus end-to-end tests against a fake SIT
 
 ## Run
