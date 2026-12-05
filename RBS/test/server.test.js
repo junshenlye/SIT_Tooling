@@ -127,10 +127,21 @@ test('does not save when anything before it is not plainly fine', async () => {
   reset();
 });
 
+test('lists a booking that arrives after the table has drawn its empty row', async () => {
+  reset();
+  assert.equal((await call('bookings', {})).bookings.length, 0);
+  sit.state.bookings = [{ room: 'E2-01-01-DRa', date: '05 Dec 2026', time: '13:30-14:00' }];
+  const { bookings } = await call('bookings', {});
+  assert.deepEqual(bookings.map(b => [b.room, b.time, b.status, b.bookingId]), [['E2-01-01-DRa', '13:30-14:00', 'Confirmed', 'BK1']]);
+  reset();
+});
+
 test('matches a dashboard row only on the same room, day and times', () => {
   const want = { room: 'E6-04-05-DR303', date: '2026-12-07', from: '14:00', to: '15:00' };
   const row = { room: 'E6-04-05-DR303', date: '07 Dec 2026', time: '2:00 PM - 3:00 PM', status: 'Confirmed' };
   assert.ok(sameBooking(row, want));
+  // The format seen on real RBS.
+  assert.ok(sameBooking({ ...row, date: '07 Dec 2026', time: '14:00-15:00' }, want));
   assert.ok(sameBooking({ ...row, date: 'Mon, 7 December 2026', time: '14:00-15:00' }, want));
   for (const other of [{ date: '08 Dec 2026' }, { time: '14:00 - 15:30' }, { room: 'E6-04-06-DR304' },
     { status: 'Cancelled' }]) assert.ok(!sameBooking({ ...row, ...other }, want));

@@ -33,11 +33,18 @@ export function fakeSit({ rooms = ['a', 'b'] } = {}) {
       }
       if (url.pathname === '/') return signedIn ? html('home') : go(login);
       if (!signedIn) return route.fulfill({ status: 401, body: '' });
+      // Like the real dashboard: an empty table first, the bookings a moment later from a second request.
       if (url.pathname === '/DHB001/DHB001Page') {
-        const rows = state.bookings.map(b => `<tr>${[b.room, b.date, b.time, '', 'study', 'Confirmed', 'BK1']
-          .map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('');
-        return html(`<table id="tblDashBoard" class="dataTable"><tbody>${rows ||
-          '<tr><td class="dt-empty">No data</td></tr>'}</tbody></table>`);
+        return html(`<table id="tblDashBoard" class="dataTable"><tbody><tr><td class="dt-empty">No data</td></tr></tbody></table>
+          <script>fetch('/DHB001/GetDashBoardDataByStatus', { method: 'POST' }).then(r => r.json()).then(({ data }) => {
+            if (data.length) setTimeout(() => { document.querySelector('tbody').innerHTML = data.map(row =>
+              '<tr>' + row.map(cell => '<td>' + cell + '</td>').join('') + '</tr>').join(''); }, 100);
+          });</script>`);
+      }
+      if (url.pathname === '/DHB001/GetDashBoardDataByStatus') {
+        await new Promise(resolve => setTimeout(resolve, 600));
+        return route.fulfill({ json: { data: state.bookings.map(b =>
+          [b.room, b.date, b.time, 'N.A', 'study', 'Confirmed', 'BK1', '']) } });
       }
       if (url.pathname === '/SRB001/GetPermissionByIDs') {
         return route.fulfill({ json: { permission: [{ PRMSN: 1, APPRV_EXEMP: false, SUPPT_EXEMP: false }] } });
