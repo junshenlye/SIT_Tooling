@@ -1,12 +1,11 @@
-node_modules/
+# Secrets and local state, in any system's folder. Only *.example files are committed.
 *.env
 .env.*
-!.env.example
-!telegram.env.example
-booking-capture.json
-deploy/data/
+!*.env.example
 session.json
 login-blocked.json
+**/deploy/data/
+
+node_modules/
 *.log
 .DS_Store
-telegram.env

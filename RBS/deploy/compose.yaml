@@ -1,5 +1,5 @@
 # Managed through deploy/rbs.sh. The API is published on the server's loopback only.
-name: sit-tooling
+name: sit-rbs
 
 x-common: &common
   image: sit-rbs:local

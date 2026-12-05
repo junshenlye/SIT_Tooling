@@ -1,13 +1,43 @@
 # SIT Tooling
 
-Personal tools that cut friction in SIT systems. One user, run on a laptop or a homelab server.
+Self-hosted tools that cut the clicking out of everyday systems at the Singapore Institute of Technology.
 
-| Folder | What |
-| --- | --- |
-| [RBS](RBS/) | Discussion rooms: one server, with Telegram, MCP and command line. Books and cancels from Telegram and MCP |
-| [xsite](xsite/) | Not started |
-| [IN4SIT](IN4SIT/) | Not started |
-| [deploy](deploy/) | Docker setup for a homelab |
-| [templates](templates/) | Starting points for a new system and for MCP clients |
+![Node.js 22+](https://img.shields.io/badge/node-22%2B-339933) ![Self-hosted](https://img.shields.io/badge/hosting-self--hosted-555) ![Unofficial](https://img.shields.io/badge/status-unofficial-orange)
 
-Design: [flows](docs/FLOWS.md), [architecture](docs/ARCHITECTURE.md)
+> **Unofficial.** Not affiliated with or endorsed by SIT. These tools sign in with your own account and drive the
+> real websites. Check that SIT's IT and booking rules allow that before you use them. Use at your own risk.
+
+## Systems
+
+| Folder | System | What you get | State |
+| --- | --- | --- | --- |
+| [**RBS**](RBS/) | Resource Booking System, discussion rooms | Find, book and cancel from Telegram or an AI agent | In daily use on a laptop |
+| [xsite](xsite/) | xSiTe | | Not started |
+| [IN4SIT](IN4SIT/) | IN4SIT | | Not started |
+
+**Start here: [RBS/README.md](RBS/README.md)**
+
+## Principles
+
+- **One user, your own credentials.** Do not hold other people's passwords.
+- **Secrets stay on your machine.** Settings files are git-ignored; only `*.example` templates are committed.
+- **Gentle on the real systems.** One request at a time, and nothing runs unless you ask.
+- **Honest answers.** An unclear result is reported as unclear, never as success.
+- **Nothing changes without your yes.** Booking and cancelling each take an explicit confirmation.
+
+## Repository layout
+
+One folder per system, and it owns everything for that system: code, tests, docs, settings files and deployment.
+Systems do not import from each other. Only repository-wide rules live at the root.
+
+    RBS/        discussion room booking
+    xsite/      not started
+    IN4SIT/     not started
+    AGENTS.md   rules for AI agents (and people) changing this repository
+
+## Contributing
+
+This is a personal project. If you fork it, read [AGENTS.md](AGENTS.md) first, and never test against the real SIT
+systems from automated tests.
+
+No licence has been chosen yet, so all rights are reserved by the author.
