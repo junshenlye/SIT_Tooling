@@ -269,7 +269,8 @@ const mine = { bookings: [
 ] };
 
 test('cancelling takes a Cancel tap and a Yes tap, and one Yes cancels once', async () => {
-  const bot = setup(async route => route === 'bookings' ? mine : { status: 'cancelled' });
+  const bot = setup(async route => route === 'bookings' ? mine :
+    { status: 'cancelled', state: 'Cancelled With Penalty' });
   await bot.say('/bookings');
   assert.doesNotMatch(bot.last().text, /secret purpose|BKG/);
   assert.deepEqual(bot.buttons().map(b => b.text), ['✖ Cancel 05 Dec 16:00 DR303', '« Days']);
@@ -281,7 +282,7 @@ test('cancelling takes a Cancel tap and a Yes tap, and one Yes cancels once', as
   await bot.tap(yes);
   assert.deepEqual(bot.calls.filter(([route]) => route === 'cancel').map(([, body]) => body),
     [{ bookingId: 'BKG00000001', reason: 'Plans changed' }]);
-  assert.ok(bot.sent.some(entry => /✅ CANCELLED/.test(entry.text)));
+  assert.ok(bot.sent.some(entry => /✅ CANCELLED[\s\S]*Cancelled With Penalty/.test(entry.text)));
 });
 
 test('a cancellation that may or may not have happened is never reported as done or failed', async () => {

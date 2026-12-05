@@ -67,7 +67,8 @@ register('rbs_book_plan', 'Step 2: makes REAL bookings from a prepared plan. Fir
   { plan_id: z.string(), bookings: z.array(z.string()).min(1).max(MAX_ITEMS).describe('The will_book lines, unchanged') },
   { destructiveHint: true }, (input, extra) => planner.book(input, long(extra)));
 
-register('rbs_cancel_bookings', 'REALLY cancels bookings; it cannot be undone. Take the details from ' +
+register('rbs_cancel_bookings', 'REALLY cancels bookings; it cannot be undone, and a late one can carry a ' +
+  'penalty (state "Cancelled With Penalty": tell the user). Take the details from ' +
   'rbs_list_bookings, show the user which ones, and call this only after they say yes to that list.',
   { bookings: z.array(z.object({ booking_id: z.string(), room: z.string(), date: z.string(), time: z.string() }))
     .min(1).max(MAX_ITEMS).describe('Copied from rbs_list_bookings: bookingId, room, date, time'),

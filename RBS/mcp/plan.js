@@ -130,7 +130,7 @@ export function createPlanner({ rbs, now = Date.now }) {
         return { status: 'refused', reason: 'details_do_not_match' };
       }
       const answer = await rbs('cancel', { bookingId: wanted.booking_id, reason });
-      return { status: answer.status, reason: answer.reason };
+      return { status: answer.status, reason: answer.reason, state: answer.state };
     }, { progress, signal });
   }
 

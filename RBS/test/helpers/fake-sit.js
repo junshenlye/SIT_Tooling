@@ -39,7 +39,7 @@ export function fakeSit({ rooms = ['a', 'b'] } = {}) {
         const tab = new URLSearchParams(request.postData()).get('bookingStatus');
         const rows = state.bookings.map((b, i) => ({ ...b, id: idOf(b, i) })).filter(b => (b.tab ?? 'current') === tab);
         return route.fulfill({ json: { data: rows.map(b => [b.room, b.date, b.time, 'N.A', '<span>study</span>',
-          '<label>Confirmed</label>', b.id, b.locked ? '' : b.id]) } });
+          `<label>${b.status ?? 'Confirmed'}</label>`, b.id, b.locked || b.status ? '' : b.id]) } });
       }
       if (url.pathname === '/common/EncryptDecryptFunc') {
         const id = new URLSearchParams(request.postData()).get('_encryptData');
@@ -58,7 +58,9 @@ export function fakeSit({ rooms = ['a', 'b'] } = {}) {
         state.cancels.push(form);
         const id = Buffer.from(form.get('bookID[]').slice(4), 'base64').toString();
         if (state.cancelResult !== 'fail' && !state.keepCancelled) {
-          state.bookings = state.bookings.map((b, i) => ({ ...b, id: idOf(b, i) })).filter(b => b.id !== id);
+          // Like the real one: the booking stays in the list, marked as cancelled.
+          state.bookings = state.bookings.map((b, i) => ({ ...b, id: idOf(b, i) }))
+            .map(b => b.id === id ? { ...b, status: 'Cancelled With Penalty' } : b);
         }
         if (state.cancelResult === 'drop') return route.abort();
         return route.fulfill({ contentType: 'text/plain', body: state.cancelResult });

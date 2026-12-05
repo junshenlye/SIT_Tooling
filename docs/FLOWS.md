@@ -89,5 +89,9 @@ A real booking from the bot was reported `BOOKED` on 5 Dec 2026.
 ## Cancelling
 
 Cancelling frees your minutes. The server finds the booking in your list, opens RBS's cancel page, checks the
-page shows that room and date, and sends the cancellation once, with a reason. `CANCELLED` is shown only when the
-booking has left your list. The bot gives the reason "Plans changed". No real cancellation has been run yet.
+page shows that room and date, and sends the cancellation once, with a reason. RBS keeps a cancelled booking in
+the upcoming list with a new status, so `CANCELLED` is shown only when the list says so (or no longer has it).
+The bot gives the reason "Plans changed".
+
+Seen on 5 Dec 2026: a same-day cancellation was marked `Cancelled With Penalty`, and the weekly allowance
+still read 180 minutes, so those 30 minutes had not come back. When RBS applies a penalty is not known.

@@ -301,7 +301,7 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     const entry = take(id, 'ask');
     if (!entry) return stale();
     const next = offer({ ...entry, kind: 'cancel' });
-    return { text: `Cancel this booking on RBS?\n\n${entry.label}`,
+    return { text: `Cancel this booking on RBS?\n\n${entry.label}\n\nA late cancellation can carry a penalty.`,
       rows: [[button('Yes, cancel it', `z|${next}`)], [button('Keep it', 'my')]] };
   }
 
@@ -320,7 +320,11 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     } finally {
       readings.clear();
     }
-    if (answer.status === 'cancelled') return { text: `${entry.label}\n\n✅ CANCELLED.`, rows: done([]) };
+    if (answer.status === 'cancelled') {
+      const penalty = /penalty/i.test(answer.state) ?
+        `\nRBS marked it "${answer.state}": the minutes may not come back.` : '';
+      return { text: `${entry.label}\n\n✅ CANCELLED.${penalty}`, rows: done([]) };
+    }
     if (answer.status === 'refused') {
       return { text: `${entry.label}\n\n❌ Not cancelled. ${REFUSED[answer.reason]?.() ?? 'RBS refused.'}`,
         rows: done([]) };

@@ -153,16 +153,17 @@ test('a client without the booking token cannot cancel', async () => {
   assert.equal(sit.state.cancels.length, 0);
 });
 
-test('cancels once, and says cancelled only because the booking left the list', async () => {
+test('cancels once, and says cancelled only because the booking list shows it', async () => {
   reset();
   sit.state.bookings = held();
   const result = await booker()('cancel', drop());
   assert.deepEqual([result.status, result.room], ['cancelled', 'E2-01-01-DRa']);
   assert.equal(sit.state.cancels.length, 1);
   assert.equal(sit.state.cancels[0].get('reason'), 'Plans changed');
-  assert.deepEqual(sit.state.bookings.map(b => b.id), ['BKG00000002']);
+  assert.equal(result.state, 'Cancelled With Penalty');
+  assert.deepEqual(sit.state.bookings.map(b => b.status), ['Cancelled With Penalty', undefined]);
   const again = await booker()('cancel', drop());
-  assert.deepEqual([again.status, again.reason], ['refused', 'not_found']);
+  assert.deepEqual([again.status, again.reason], ['refused', 'not_cancellable']);
   assert.equal(sit.state.cancels.length, 1);
 });
 

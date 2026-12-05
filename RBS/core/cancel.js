@@ -1,5 +1,6 @@
 // Cancels one of your upcoming bookings the way RBS's dashboard does it. The cancellation is sent at most
-// once, and "cancelled" is reported only once the booking has left your list.
+// once, and "cancelled" is reported only once your booking list shows it. RBS keeps a cancelled booking in
+// the list with a status such as "Cancelled With Penalty"; it may also drop it.
 import { listBookings } from './bookings.js';
 import { ORIGIN, RbsError } from './config.js';
 import { post } from './portal.js';
@@ -42,7 +43,9 @@ export async function cancel(page, { bookingId, reason }, attempt = {}) {
   }
   try {
     await page.goto(ORIGIN + '/SRB001/SRB001Page', { waitUntil: 'domcontentloaded' });
-    if (!await findBooking(page, bookingId)) return { ...result, status: 'cancelled' };
+    const now = await findBooking(page, bookingId);
+    if (!now) return { ...result, status: 'cancelled' };
+    if (/cancelled/i.test(now.status)) return { ...result, status: 'cancelled', state: now.status };
   } catch {
     return { ...result, status: 'unconfirmed' };
   }
