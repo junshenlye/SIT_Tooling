@@ -11,6 +11,8 @@ const READ_PATHS = new Set([
   '/SRB001/SearchSRB001List',
   '/MRB001/CheckParentChildRelation',
   '/MRB002/ResourceReload',
+  '/SRB001/GetTimeSlotListByresidNdatetime',
+  '/SRB001/CheckSingleBookingRule', // RBS's rule check before its confirmation box. Saves nothing.
 ]);
 
 export async function post(page, path, data = {}, { text = false } = {}) {

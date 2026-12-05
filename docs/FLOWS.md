@@ -6,7 +6,7 @@ One rule: quick things are buttons, complex things go to the agent.
 
 | Goal | Taps | Path |
 | --- | ---: | --- |
-| Find a room | 4 | day -> room (on the picture's buttons) -> start -> length |
+| Check a time | 3 + one per half hour | day -> room -> tick half hours -> `Confirm` |
 | Another building or part of the day | +1 | tap its tab |
 | My bookings | 1 | `My bookings` |
 
@@ -14,11 +14,23 @@ Commands: `/day` and `/bookings`. Anything else shows the day picker. No step ne
 
 - One picture per building, one row per room, one cell per half hour from 07:00 to 22:00. Green is free,
   red is booked, grey is closed, yellow could not be read.
-- Only free rooms, start times and lengths are offered. One reading is reused for 5 minutes; `Refresh`
-  reads again. The last screen says when it was read and that nothing is reserved.
-- `⚠` marks a choice that leaves a lone 30-minute gap next to another booking. **This is an assumption**
-  about the RBS rule, so the choice is marked, not hidden.
+- Half hours work as on RBS: tap to tick, tap again to untick. Only free ones are offered, and they stay
+  ticked across the Morning, Afternoon and Evening tabs.
+- `Confirm` asks RBS's own rule check, the one its page runs before its confirmation box. It saves nothing.
+  An answer the bot does not recognise is never shown as allowed.
 - Booking still happens on the RBS website.
+
+### Rules seen on real RBS (5 Dec 2026, discussion rooms)
+
+| Choice | RBS's rule check said |
+| --- | --- |
+| More minutes than your credits (240 seen) | refused, `CheckQuota` |
+| Half hours that are not next to each other | allowed |
+| Leaving a lone 30 minutes before someone's booking | allowed |
+
+The check also has answers for a gap between bookings, notice period, maximum number of bookings (5 seen)
+and safety certificate. Because it accepted a lone 30-minute gap, the bot only **warns** about that.
+RBS could still refuse at the final booking step, which has not been observed.
 
 ## Laptop
 
@@ -31,7 +43,7 @@ Commands: `/day` and `/bookings`. Anything else shows the day picker. No step ne
 
 Call the server API. Never open RBS yourself: the server's queue is the only lock.
 
-`POST /v1/{status,login,logout,find,schedule,overview,bookings,plan}` with `Authorization: Bearer <token>` and a JSON body.
+`POST /v1/{status,login,logout,find,schedule,overview,check,bookings,plan}` with `Authorization: Bearer <token>` and a JSON body.
 
 ## Failure screens
 

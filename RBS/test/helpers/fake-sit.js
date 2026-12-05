@@ -44,6 +44,15 @@ export function fakeSit({ rooms = ['a', 'b'] } = {}) {
         return html(rooms.flatMap(id => ['14:00', '14:30'].map(slot =>
           `<div data-rsrcid="${id}" data-slot="${slot}" data-slotstatus="1"></div>`)).join(''));
       }
+      if (url.pathname === '/SRB001/GetTimeSlotListByresidNdatetime') {
+        return route.fulfill({ json: ['1400', '1430'].map(time => ({ SLT_ID: `s${time}`, SLT_Time: time,
+          SLT_STATUS: 1, Quota: 240, AllowMaxNumBooking: 5, IS_StudentLeader: false,
+          encryptedSlotStatus: 'e', encryptedSLT_Time: `e${time}` })) });
+      }
+      if (url.pathname === '/SRB001/CheckSingleBookingRule') {
+        state.checked = new URLSearchParams(request.postData());
+        return route.fulfill({ json: { _ret: state.rule ?? 'true', isbkg_rule: true } });
+      }
       return route.fulfill({ json: [] });
     });
   }

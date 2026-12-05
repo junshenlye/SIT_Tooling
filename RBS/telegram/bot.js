@@ -1,4 +1,4 @@
-// Buttons only, no AI: day -> picture of a building -> room -> start -> length.
+// Buttons only, no AI: day -> picture of a building -> room -> tick half hours -> confirm.
 // Every step is carried in the button itself, so a restart loses nothing.
 import { ORIGIN, BOOKING_PATH, RbsError } from '../core/config.js';
 import { shortNames } from '../core/overview.js';
@@ -7,7 +7,6 @@ import { clock, minutes, TIMEZONE, today } from '../core/time.js';
 const FIRST = 7 * 60;
 const LAST = 22 * 60;
 const FRESH_MS = 5 * 60_000; // How long one reading of a day is reused while choosing.
-const LENGTHS = [[30, '30 min'], [60, '1 h'], [90, '1.5 h'], [120, '2 h']];
 const PERIODS = [['Morning', 0], ['Afternoon', 12 * 60], ['Evening', 17 * 60]];
 const MAX_ROOMS = 90; // Telegram refuses a keyboard of more than about 100 buttons.
 
@@ -19,6 +18,8 @@ const MESSAGES = {
   TIMEOUT: 'RBS took too long. Try again.',
   INVALID_DATE: 'That date has passed. Start again.',
   INVALID_TIME: 'That time has passed. Start again.',
+  ROOM_NOT_FOUND: 'RBS no longer lists that room. Start again.',
+  UNVERIFIED: 'RBS could not be asked about that. Use the website.',
 };
 
 function nowMinutes(now) {
@@ -39,11 +40,31 @@ const dayLabel = date => new Intl.DateTimeFormat('en-GB', {
   weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC',
 }).format(new Date(`${date}T00:00:00Z`));
 
-// Would booking cells [at, at + count) strand a single free half hour against another booking?
-// ASSUMPTION: RBS refuses this. Its exact rule has not been observed, so such choices are marked, not hidden.
-const leavesGap = (cells, at, count) =>
-  (cells[at - 1] === 'free' && cells[at - 2] === 'taken') ||
-  (cells[at + count] === 'free' && cells[at + count + 1] === 'taken');
+// The ticked half hours are one number, bit 0 being 07:00, so a button can carry them.
+const slotBit = start => 2 ** ((minutes(start) - FIRST) / 30);
+const ticked = (mask, start) => Math.floor(mask / slotBit(start)) % 2 === 1;
+const encode = mask => mask.toString(36);
+const decode = value => Number.parseInt(value ?? '0', 36) || 0;
+const duration = count => count % 2 ? `${count * 30} min` : `${count / 2} h`;
+
+// Would this choice strand a single free half hour against another booking? RBS's pre-check was seen to
+// accept that, so it is only a warning, in case the rule is applied later or by a person.
+function leavesGap(cells, chosen) {
+  const used = i => chosen[i] || cells[i] === 'taken';
+  return cells.some((cell, i) => cell === 'free' && !chosen[i] && (chosen[i - 1] || chosen[i + 1]) &&
+    used(i - 1) && used(i + 1));
+}
+const GAP_NOTE = '⚠ This leaves a lone 30-minute gap.';
+
+const REFUSED = {
+  gap: value => `RBS requires a ${value ?? 'minimum'} gap between bookings.`,
+  notice: value => `This room cannot be booked within ${value ?? 'a few'} working day(s).`,
+  max_bookings: () => 'You have reached the maximum number of bookings.',
+  credits: () => 'You do not have enough booking credits.',
+  sequence: () => 'RBS wants the half hours to be next to each other.',
+  certificate: () => 'You do not have the safety certificate this room needs.',
+  taken: () => 'One of those half hours is no longer free.',
+};
 
 function freeRanges(starts) {
   const ranges = [];
@@ -125,61 +146,50 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
 
   const title = (room, date) => `${room.room} · ${room.capacity ?? '?'} seats\n${dayLabel(date)}`;
 
-  // Start times, one part of the day at a time so the keyboard stays small.
-  async function room(date, code, wanted) {
-    const { room, starts, gone } = await pick(date, code);
+  // Half hours work like RBS: tap to tick, tap again to untick, then confirm. One part of the day at a time.
+  async function room(date, code, wanted, value) {
+    const { result, room, starts, gone } = await pick(date, code);
     if (!starts.length) return gone;
+    // Anything ticked that is no longer free is dropped.
+    const chosen = starts.filter(start => ticked(decode(value), start));
+    const mask = chosen.reduce((sum, start) => sum + slotBit(start), 0);
     const periods = PERIODS.map(([label, from], i) => ({ label, index: String(i),
       starts: starts.filter(start => minutes(start) >= from && minutes(start) < (PERIODS[i + 1]?.[1] ?? LAST)),
     })).filter(period => period.starts.length);
     const shown = periods.find(period => period.index === wanted) ?? periods[0];
-    const tabs = periods.length > 1 ? [periods.map(period => button(
-      period === shown ? `• ${period.label} •` : period.label, `r|${date}|${code}|${period.index}`))] : [];
-    return {
-      text: `${title(room, date)}\nFree: ${freeRanges(starts)}\n\nStart time?`,
-      rows: [...tabs, ...spread(shown.starts.map(start => button(start, `t|${date}|${code}|${compact(start)}`)), 5),
-        [button('« Rooms', `d|${date}|${room.building}`), daysButton]],
-    };
+    const to = (index, next) => `r|${date}|${code}|${index}|${encode(next)}`;
+    const tabs = periods.length > 1 ? [periods.map(period =>
+      button(period === shown ? `• ${period.label} •` : period.label, to(period.index, mask)))] : [];
+    const times = shown.starts.map(start => chosen.includes(start) ?
+      button(`✅ ${start}`, to(shown.index, mask - slotBit(start))) :
+      button(start, to(shown.index, mask + slotBit(start))));
+    const lines = [title(room, date), `Free: ${freeRanges(starts)}`, '',
+      chosen.length ? `Selected: ${freeRanges(chosen)} (${duration(chosen.length)})` :
+        'Tap each half hour you want, then Confirm.'];
+    if (leavesGap(room.cells, result.starts.map(start => chosen.includes(start)))) lines.push(GAP_NOTE);
+    const confirm = chosen.length ? [[button('Clear', to(shown.index, 0)),
+      button(`Confirm ${duration(chosen.length)}`, `c|${date}|${code}|${encode(mask)}`)]] : [];
+    return { text: lines.join('\n'),
+      rows: [...tabs, ...spread(times, 4), ...confirm, [button('« Rooms', `d|${date}|${room.building}`), daysButton]] };
   }
 
-  // Lengths that fit in the free time from this start.
-  function fitting(result, room, start) {
-    const at = result.starts.indexOf(start);
-    return LENGTHS.filter(([length]) => {
-      const cells = room.cells.slice(at, at + length / 30);
-      return cells.length === length / 30 && cells.every(cell => cell === 'free');
-    }).map(([length, label]) => ({ length, label, gap: leavesGap(room.cells, at, length / 30) }));
-  }
-
-  const GAP_NOTE = '⚠ leaves a lone 30-minute gap, which RBS may refuse.';
-
-  async function lengths(date, code, value) {
-    const start = asTime(value);
+  // Asks RBS itself whether the ticked half hours are allowed. Nothing is booked.
+  async function confirm(date, code, value) {
     const { result, room, starts, gone } = await pick(date, code);
-    if (!starts.includes(start)) return gone;
-    const choices = fitting(result, room, start);
-    return {
-      text: `${title(room, date)}, from ${start}\n\nHow long?` +
-        (choices.some(choice => choice.gap) ? `\n${GAP_NOTE}` : ''),
-      rows: [choices.map(choice => button(`${choice.gap ? '⚠ ' : ''}${choice.label}`,
-        `l|${date}|${code}|${value}|${choice.length}`)),
-      [button('« Times', `r|${date}|${code}`), daysButton]],
-    };
-  }
-
-  async function summary(date, code, value, length) {
-    const start = asTime(value);
-    const { result, room, starts, gone } = await pick(date, code);
-    const choice = starts.includes(start) &&
-      fitting(result, room, start).find(entry => entry.length === Number(length));
-    if (!choice) return gone;
-    const time = new Intl.DateTimeFormat('en-GB', { timeZone: TIMEZONE, hour: '2-digit', minute: '2-digit' })
-      .format(new Date(result.checked_at));
-    return {
-      text: `${title(room, date)}, ${start}–${clock(minutes(start) + choice.length)}\n\n` +
-        `Free when read at ${time}. NOT reserved yet: book it in RBS.` + (choice.gap ? `\n${GAP_NOTE}` : ''),
-      rows: [[rbsLink], [button('« Length', `t|${date}|${code}|${value}`), daysButton]],
-    };
+    const mask = decode(value);
+    const chosen = result.starts?.filter(start => ticked(mask, start)) ?? [];
+    if (!chosen.length || chosen.some(start => !starts.includes(start))) return gone;
+    const answer = await rbs('check', { room: code, date, slots: chosen });
+    const lines = [title(room, date), `${freeRanges(chosen)} (${duration(chosen.length)})`, ''];
+    if (answer.verdict === 'ok') lines.push('✅ RBS allows this. NOT booked yet: book it on RBS.');
+    else if (answer.verdict === 'refused') lines.push(`❌ ${REFUSED[answer.reason]?.(answer.value) ?? 'RBS refuses this.'}`);
+    else lines.push('RBS gave an answer I do not recognise, so I cannot say if this is allowed.');
+    if (answer.credits_minutes !== undefined) lines.push(`Your credits: ${answer.credits_minutes} min.`);
+    if (leavesGap(room.cells, result.starts.map(start => chosen.includes(start)))) lines.push(GAP_NOTE);
+    if (answer.reason === 'taken') readings.delete(date);
+    const change = button('« Change times', `r|${date}|${code}||${value}`);
+    return { text: lines.join('\n'),
+      rows: [...(answer.verdict === 'refused' ? [] : [[rbsLink]]), [change, daysButton]] };
   }
 
   async function bookings() {
@@ -198,8 +208,9 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
       readings.delete(date);
       return [true, () => day(date, ...args)];
     }
-    const build = { d: day, r: room, t: lengths, l: summary }[kind];
-    return build && date ? [!fresh(date), () => build(date, ...args)] : [false, home];
+    const build = { d: day, r: room, c: confirm }[kind];
+    // Confirm always asks RBS, so it always waits.
+    return build && date ? [kind === 'c' || !fresh(date), () => build(date, ...args)] : [false, home];
   }
 
   const keyboard = screen => ({ inline_keyboard: screen.rows });

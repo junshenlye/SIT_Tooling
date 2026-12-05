@@ -55,6 +55,22 @@ test('draws a day overview, and marks half hours it could not read', async () =>
   assert.equal(Buffer.from(result.images[0].image, 'base64').subarray(1, 4).toString(), 'PNG');
 });
 
+test('asks RBS whether chosen half hours are allowed, sending what its own page sends', async () => {
+  const input = { room: 'E2-01-01-DRa', date, slots: ['14:30', '14:00'] };
+  const allowed = await call('check', input);
+  assert.deepEqual([allowed.verdict, allowed.credits_minutes], ['ok', 240]);
+  assert.deepEqual(JSON.parse(sit.state.checked.get('SlotList')).map(slot => [slot.SRNO, slot.SLT_Time, slot.SLT_Desc]),
+    [[1, '14:00', '14:00-14:30'], [2, '14:30', '14:30-15:00']]);
+  assert.equal(sit.state.checked.get('MaxBkgRuleVal'), '5');
+  sit.state.rule = 'CheckQuota';
+  assert.equal((await call('check', input)).reason, 'credits');
+  sit.state.rule = 'SomethingNew';
+  assert.equal((await call('check', input)).verdict, 'unknown');
+  delete sit.state.rule;
+  assert.equal((await call('check', { ...input, slots: ['16:00'] })).reason, 'taken');
+  await assert.rejects(call('check', { ...input, slots: [] }), { code: 'INVALID_TIME' });
+});
+
 test('reuses the saved cookies after the browser restarts, without the password', async () => {
   await session.close();
   assert.equal((await call('status')).status, 'signed_in');

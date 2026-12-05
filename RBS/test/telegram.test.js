@@ -67,13 +67,13 @@ test('retired commands just show the day picker, without touching RBS', async ()
   assert.equal(bot.calls.length, 0);
 });
 
-test('day, room, start and length lead to a summary, reading RBS once', async () => {
-  const bot = setup();
-  const seen = [];
+test('ticking half hours then Confirm asks RBS, and books nothing', async () => {
+  const bot = setup(async (route, body) => route === 'check' ?
+    { verdict: 'ok', credits_minutes: 240 } : reading(body.date));
   const press = async (label, photo) => {
     const choice = bot.buttons().find(entry => entry.text === label);
     assert.ok(choice, `no button "${label}"`);
-    seen.push(...bot.buttons().map(entry => entry.callback_data ?? ''));
+    assert.ok(bot.buttons().every(entry => Buffer.byteLength(entry.callback_data ?? '') <= 64));
     await bot.tap(choice.callback_data, photo);
   };
   await bot.say('/day');
@@ -82,31 +82,60 @@ test('day, room, start and length lead to a summary, reading RBS once', async ()
   // The first building with free time is shown; only its free rooms get buttons.
   assert.equal(picture.photo.toString(), 'e6');
   assert.match(picture.caption, /E6: 1 of 1 rooms/);
-  assert.ok(!bot.sent.some(entry => entry.reply_markup?.inline_keyboard.flat().some(b => b.text === 'DR209')));
   const rooms = picture.reply_markup.inline_keyboard.flat();
+  assert.ok(!rooms.some(entry => entry.text === 'DR209'));
   await bot.tap(rooms.find(entry => entry.text === 'DR303').callback_data, [{}]);
   assert.equal(bot.sent.at(-1).method, 'deleteMessage', 'the picture is replaced, not left behind');
   const screen = () => bot.sent.findLast(entry => entry.text);
+  const choose = async label => {
+    const choice = screen().reply_markup.inline_keyboard.flat().find(entry => entry.text === label);
+    assert.ok(choice, `no button "${label}"`);
+    assert.ok(Buffer.byteLength(choice.callback_data) <= 64);
+    await bot.tap(choice.callback_data);
+  };
   assert.match(screen().text, /Free: 07:00–15:00, 16:00–22:00/);
-  const times = screen().reply_markup.inline_keyboard;
-  assert.ok(times.length <= 4 && times.flat().length <= 15, 'one part of the day at a time');
-  await bot.tap(`r|2026-12-06|E6-04-05-DR303|1`);
-  await bot.tap(`t|2026-12-06|E6-04-05-DR303|1330`);
-  // 13:30 + 1 h would strand 14:30-15:00 before the booking.
-  assert.deepEqual(bot.buttons().slice(0, 3).map(entry => entry.text), ['30 min', '⚠ 1 h', '1.5 h']);
-  assert.match(bot.last().text, /may refuse/);
-  await press('1.5 h');
-  assert.match(bot.last().text, /13:30–15:00[^]*NOT reserved/);
-  assert.deepEqual(bot.calls, [['overview', { date: '2026-12-06', from: '07:00', to: '22:00' }]]);
-  assert.ok(seen.every(data => Buffer.byteLength(data) <= 64));
+  assert.ok(!screen().reply_markup.inline_keyboard.flat().some(entry => /Confirm/.test(entry.text)));
+  await choose('• Morning •');
+  await choose('07:00');
+  await choose('07:30');
+  await choose('Afternoon');
+  await choose('13:00');
+  await choose('13:30');
+  assert.match(screen().text, /Selected: 07:00–08:00, 13:00–14:00 \(2 h\)/);
+  await choose('✅ 13:00');
+  assert.match(screen().text, /07:00–08:00, 13:30–14:00 \(90 min\)/);
+  await choose('✅ 13:30');
+  await choose('14:00');
+  // 14:30 would be stranded between the choice and the 15:00 booking.
+  assert.match(screen().text, /lone 30-minute gap/);
+  await choose('14:30');
+  assert.doesNotMatch(screen().text, /lone 30-minute gap/);
+  assert.equal(bot.calls.length, 1, 'ticking does not ask RBS');
+  await choose('Confirm 2 h');
+  assert.deepEqual(bot.calls.at(-1), ['check',
+    { room: 'E6-04-05-DR303', date: '2026-12-06', slots: ['07:00', '07:30', '14:00', '14:30'] }]);
+  assert.match(screen().text, /RBS allows this\. NOT booked[^]*240 min/);
+  await choose('« Change times');
+  assert.match(screen().text, /Selected: 07:00–08:00, 14:00–15:00/);
 });
 
-test('a length never runs into a booking, and a booked time is refused', async () => {
+test('a refusal says why and offers no booking link; an unknown answer is not a yes', async () => {
+  let answer = { verdict: 'refused', reason: 'credits' };
+  const bot = setup(async (route, body) => route === 'check' ? answer : reading(body.date));
+  await bot.tap('c|2026-12-06|E6-04-05-DR303|1');
+  assert.match(bot.last().text, /❌ You do not have enough/);
+  assert.ok(!bot.buttons().some(entry => entry.url));
+  answer = { verdict: 'unknown' };
+  await bot.tap('c|2026-12-06|E6-04-05-DR303|1');
+  assert.match(bot.last().text, /cannot say/);
+  assert.doesNotMatch(bot.last().text, /RBS allows/);
+});
+
+test('a ticked half hour that has since been booked is not sent to RBS', async () => {
   const bot = setup();
-  await bot.tap('t|2026-12-06|E6-04-05-DR303|1430');
-  assert.deepEqual(bot.buttons().slice(0, -2).map(entry => entry.text), ['30 min']);
-  await bot.tap('l|2026-12-06|E6-04-05-DR303|1430|60');
+  await bot.tap(`c|2026-12-06|E6-04-05-DR303|${(2 ** 16).toString(36)}`); // 15:00 is booked.
   assert.match(bot.last().text, /no longer free/);
+  assert.deepEqual(bot.calls.map(call => call[0]), ['overview']);
 });
 
 test('refresh reads RBS again', async () => {
@@ -201,5 +230,10 @@ test('the bot drives a real server and browser against the fake SIT', async t =>
   assert.match(picture.caption, /E2: 2 of 2 rooms/);
   await bot.tap(picture.reply_markup.inline_keyboard.flat()[0].callback_data, [{}]);
   assert.match(bot.sent.findLast(entry => entry.text).text, /Free: 14:00–15:00/);
+  const choose = async label => bot.tap(bot.sent.findLast(entry => entry.text)
+    .reply_markup.inline_keyboard.flat().find(entry => entry.text === label).callback_data);
+  await choose('14:00');
+  await choose('Confirm 30 min');
+  assert.match(bot.sent.findLast(entry => entry.text).text, /RBS allows this/);
   assert.equal(sit.state.passwords, 1);
 });
