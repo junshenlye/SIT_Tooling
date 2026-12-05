@@ -1,6 +1,6 @@
 # Homelab
 
-Needs Docker with Compose. Run from the repository root on the server.
+Needs Docker with Compose. Run from the `RBS` folder on the server.
 
     cp .env.example .env && chmod 600 .env    # then edit it on the server
     deploy/rbs.sh up

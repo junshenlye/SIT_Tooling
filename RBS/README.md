@@ -10,10 +10,13 @@ SIT Resource Booking System, discussion rooms. **The Telegram bot and the laptop
     telegram/ button-only bot for the phone
     scripts/  live check
     test/     unit tests, plus end-to-end tests against a fake SIT
+    docs/     user flows and architecture
+    deploy/   Docker setup for a homelab
 
 ## Run
 
-Needs Node.js 22+ and Google Chrome. In the repository root, copy `.env.example` to `.env`, fill it in, `chmod 600 .env`.
+Needs Node.js 22+ and Google Chrome. In this folder, copy `.env.example` to `.env`, fill it in, `chmod 600 .env`.
+For the bot, do the same with `telegram.env.example` and `telegram.env`.
 
     cd RBS
     npm install
@@ -26,7 +29,7 @@ Needs Node.js 22+ and Google Chrome. In the repository root, copy `.env.example`
     node cli/rbs.js plan plan.json
     node cli/rbs.js status | logout | unlock
 
-For a homelab, see [deploy](../deploy/).
+For a homelab, see [deploy](deploy/).
 
 ## Check it against real RBS
 
@@ -34,7 +37,7 @@ With the server running and `.env` filled in:
 
     npm run verify
 
-`verify` only reads. Compare the rooms and booking count it prints with the website. User flows: [docs/FLOWS.md](../docs/FLOWS.md).
+`verify` only reads. Compare the rooms and booking count it prints with the website. User flows: [docs/FLOWS.md](docs/FLOWS.md). Design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Clients on another machine
 
@@ -51,7 +54,7 @@ For booking in bulk or to a pattern ("every Tue and Thu 2-4pm until exams"). Wit
 
     claude mcp add sit-rbs -- node /absolute/path/to/RBS/mcp/server.js
 
-Other clients: see [templates/mcp](../templates/mcp/). The agent prepares a list, you say yes, it books.
+Other clients: see [mcp/examples](mcp/examples/). The agent prepares a list, you say yes, it books.
 Leave `rbs_book_plan` and `rbs_cancel_bookings` on "ask every time": that prompt is your last check.
 
 Booking and cancelling also need the second token. On the server's own machine it is found by itself.

@@ -9,7 +9,7 @@ import { createBot } from './bot.js';
 
 try {
   const file = await readEnvFile(process.env.TELEGRAM_ENV_FILE ||
-    fileURLToPath(new URL('../../telegram.env', import.meta.url)));
+    fileURLToPath(new URL('../telegram.env', import.meta.url)));
   const settings = { ...file, ...process.env };
   const token = settings.TELEGRAM_BOT_TOKEN;
   const userId = Number(settings.TELEGRAM_USER_ID);

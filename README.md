@@ -2,12 +2,13 @@
 
 Personal tools that cut friction in SIT systems. One user, run on a laptop or a homelab server.
 
-| Folder | What |
-| --- | --- |
-| [RBS](RBS/) | Discussion rooms: one server, with Telegram, MCP and command line. Books and cancels from Telegram and MCP |
-| [xsite](xsite/) | Not started |
-| [IN4SIT](IN4SIT/) | Not started |
-| [deploy](deploy/) | Docker setup for a homelab |
-| [templates](templates/) | Starting points for a new system and for MCP clients |
+| Folder | System | State |
+| --- | --- | --- |
+| [RBS](RBS/) | Resource Booking System, discussion rooms | In use: Telegram, MCP and command line |
+| [xsite](xsite/) | xSiTe | Not started |
+| [IN4SIT](IN4SIT/) | IN4SIT | Not started |
 
-Design: [flows](docs/FLOWS.md), [architecture](docs/ARCHITECTURE.md)
+## Layout rule
+
+One folder per system, and it owns everything for that system: code, tests, docs, settings files and deployment.
+Systems do not import from each other. Only repository-wide rules live at the root ([AGENTS.md](AGENTS.md)).
