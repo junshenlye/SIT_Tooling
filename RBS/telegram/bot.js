@@ -53,6 +53,8 @@ function leavesGap(cells, chosen) {
   return cells.some((cell, i) => cell === 'free' && !chosen[i] && (chosen[i - 1] || chosen[i + 1]) &&
     used(i - 1) && used(i + 1));
 }
+const allowance = result => result.credits_minutes === undefined ? 'Allowance left: not read.' :
+  `Allowance left: ${result.credits_minutes} min.`;
 const GAP_NOTE = '⚠ This leaves a lone 30-minute gap.';
 
 const REFUSED = {
@@ -124,6 +126,7 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     const lines = [`${dayLabel(date)} · ${building}: ` +
       (free.length ? `${free.length} of ${all.length} rooms have free time. Tap one.` : 'no free time.')];
     if (result.status === 'partial') lines.push('Incomplete: some rooms or times could not be read.');
+    lines.push(allowance(result));
     const tabs = buildings.length > 1 ? spread(buildings.map(name =>
       button(name === building ? `• ${name} •` : name, `d|${date}|${name}`)), 5) : [];
     const rooms = free.slice(0, MAX_ROOMS).map(room => button(names[all.indexOf(room)], `r|${date}|${room.room}`));
@@ -164,13 +167,15 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
       if (starts.includes(start)) return button(start, to(mask + slotBit(start)));
       return button(`${{ taken: '✖', closed: '–' }[room.cells[i]] ?? '?'} ${start}`, 'x');
     }).filter(Boolean);
-    const lines = [title(room, date), '',
+    const over = chosen.length * 30 > (result.credits_minutes ?? Infinity);
+    const lines = [title(room, date), allowance(result), '',
       chosen.length ? `Selected: ${freeRanges(chosen)} (${duration(chosen.length)})` :
         'Tap each half hour you want, then Confirm.',
       '✖ booked   – closed'];
     if (leavesGap(room.cells, result.starts.map(start => chosen.includes(start)))) lines.push(GAP_NOTE);
+    if (over) lines.push('❌ More than your allowance. Untick some.');
     const confirm = chosen.length ? [[button('Clear', to(0)),
-      button(`Confirm ${duration(chosen.length)}`, `c|${date}|${code}|${encode(mask)}`)]] : [];
+      ...(over ? [] : [button(`Confirm ${duration(chosen.length)}`, `c|${date}|${code}|${encode(mask)}`)])]] : [];
     return { text: lines.join('\n'),
       rows: [...spread(times, 4), ...confirm, [button('« Rooms', `d|${date}|${room.building}`), daysButton]] };
   }
@@ -186,9 +191,10 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     if (answer.verdict === 'ok') lines.push('✅ RBS allows this. NOT booked yet: book it on RBS.');
     else if (answer.verdict === 'refused') lines.push(`❌ ${REFUSED[answer.reason]?.(answer.value) ?? 'RBS refuses this.'}`);
     else lines.push('RBS gave an answer I do not recognise, so I cannot say if this is allowed.');
-    if (answer.credits_minutes !== undefined) lines.push(`Your credits: ${answer.credits_minutes} min.`);
+    if (answer.credits_minutes !== undefined) lines.push(allowance(answer));
     if (leavesGap(room.cells, result.starts.map(start => chosen.includes(start)))) lines.push(GAP_NOTE);
-    if (answer.reason === 'taken') readings.delete(date);
+    // The reading no longer matches RBS, so the next screen reads again.
+    if (answer.reason === 'taken' || answer.reason === 'credits') readings.delete(date);
     const change = button('« Change times', `r|${date}|${code}|${value}`);
     return { text: lines.join('\n'),
       rows: [...(answer.verdict === 'refused' ? [] : [[rbsLink]]), [change, daysButton]] };

@@ -39,24 +39,47 @@ export function slotList(rows, slots) {
   });
 }
 
+// A room's slot list for one day, as its page loads it. It also carries your remaining allowance.
+function slotRows(page, room, query) {
+  return post(page, '/SRB001/GetTimeSlotListByresidNdatetime', {
+    rsrcID: room.RSRC_ID, rsrctypID: room.RSRC_TYP_ID, bookingstatus: 'All', SearchDate: portalDate(query.date),
+    SearchStartTime: query.from, SearchEndTime: query.to, BKG_RUL: room.IS_BKGRUL, IS_SLD_Resource: room.IS_SLD,
+  });
+}
+
+// Minutes you can still book, as RBS's page shows them: -1 means no limit applies, other negatives mean none.
+export function creditsLeft(rows) {
+  const value = rows.at(-1)?.Quota;
+  const credits = Number(value);
+  if (value == null || value === '' || !Number.isFinite(credits) || credits === -1) return undefined;
+  return Math.max(0, credits);
+}
+
+// For showing alongside a day. If it cannot be read the day is still useful, so the failure is not passed on.
+export async function readCredits(page, room, query) {
+  try {
+    const rows = await slotRows(page, room, query);
+    return Array.isArray(rows) ? creditsLeft(rows) : undefined;
+  } catch (error) {
+    if (error.code === 'LOGIN_REQUIRED') throw error;
+    return undefined;
+  }
+}
+
 export async function checkSlots(page, query) {
   const search = await searchRooms(page, query);
   const room = search.rooms.find(row => String(row.RSRC_NAME).trim().toUpperCase() === query.room.toUpperCase());
   if (!room) throw new RbsError('ROOM_NOT_FOUND', `RBS did not list "${query.room}" for that date and time.`);
   if (!usable(room)) throw new RbsError('ROOM_NOT_BOOKABLE', 'Your account cannot book that room.');
   const date = portalDate(query.date);
-  const rows = await post(page, '/SRB001/GetTimeSlotListByresidNdatetime', {
-    rsrcID: room.RSRC_ID, rsrctypID: room.RSRC_TYP_ID, bookingstatus: 'All', SearchDate: date,
-    SearchStartTime: query.from, SearchEndTime: query.to, BKG_RUL: room.IS_BKGRUL, IS_SLD_Resource: room.IS_SLD,
-  });
+  const rows = await slotRows(page, room, query);
   if (!Array.isArray(rows) || !rows.length) throw new RbsError('UNVERIFIED', 'RBS returned no slots for that room.');
   const head = { ...describe(room), date: query.date, slots: query.slots, checked_at: new Date().toISOString() };
   const list = slotList(rows, query.slots);
   if (!list) return { ...head, verdict: 'refused', reason: 'taken' };
   const last = rows.at(-1);
-  // RBS reports -1 where a room does not use credits.
-  const credits = Number(last.Quota);
-  if (Number.isFinite(credits) && credits >= 0) head.credits_minutes = credits;
+  const credits = creditsLeft(rows);
+  if (credits !== undefined) head.credits_minutes = credits;
   const reply = await post(page, '/SRB001/CheckSingleBookingRule', {
     checkReorNot: 0, RSRC_ID: room.RSRC_ID, RSRC_TYP_ID: room.RSRC_TYP_ID, DateList: JSON.stringify([date]),
     Date: date, SlotList: JSON.stringify(list), MaxBkgRuleVal: last.AllowMaxNumBooking, IS_SLD: room.IS_SLD,

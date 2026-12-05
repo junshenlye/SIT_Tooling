@@ -17,6 +17,8 @@ Commands: `/day` and `/bookings`. Anything else shows the day picker. No step ne
 - Half hours work as on RBS: the whole day on one screen, tap to tick, tap again to untick. `✖` is booked
   and `–` is closed; neither can be ticked.
 - Rooms are labelled with their level, taken from the RBS code (`E6-04-05-DR303` is `L4 DR303`).
+- Your remaining allowance, in minutes, is read from RBS with the day and shown while you tick. Going over it
+  removes `Confirm`.
 - `Confirm` asks RBS's own rule check, the one its page runs before its confirmation box. It saves nothing.
   An answer the bot does not recognise is never shown as allowed.
 - Booking still happens on the RBS website.

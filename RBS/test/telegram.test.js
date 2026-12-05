@@ -118,9 +118,20 @@ test('ticking half hours then Confirm asks RBS, and books nothing', async () => 
   await choose('Confirm 2 h');
   assert.deepEqual(bot.calls.at(-1), ['check',
     { room: 'E6-04-05-DR303', date: '2026-12-06', slots: ['07:00', '07:30', '14:00', '14:30'] }]);
-  assert.match(screen().text, /RBS allows this\. NOT booked[^]*240 min/);
+  assert.match(screen().text, /RBS allows this\. NOT booked[^]*Allowance left: 240 min/);
   await choose('« Change times');
   assert.match(screen().text, /Selected: 07:00–08:00, 14:00–15:00/);
+});
+
+test('more than the weekly allowance cannot be confirmed', async () => {
+  const bot = setup(async (route, body) => ({ ...reading(body.date), credits_minutes: 60 }));
+  await bot.tap('d|2026-12-06');
+  assert.match(bot.sent.findLast(entry => entry.caption).caption, /Allowance left: 60 min/);
+  await bot.tap(`r|2026-12-06|E6-04-05-DR303|${(2 ** 2 - 1).toString(36)}`);
+  assert.ok(bot.buttons().some(entry => entry.text === 'Confirm 1 h'));
+  await bot.tap(`r|2026-12-06|E6-04-05-DR303|${(2 ** 3 - 1).toString(36)}`);
+  assert.match(bot.last().text, /More than your allowance/);
+  assert.ok(!bot.buttons().some(entry => /^Confirm/.test(entry.text)));
 });
 
 test('a refusal says why and offers no booking link; an unknown answer is not a yes', async () => {

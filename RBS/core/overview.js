@@ -1,6 +1,7 @@
 // A picture of every bookable discussion room for one day: one row per room, one cell per half hour.
 import { readSchedules, searchRooms } from './portal.js';
 import { describe, usable } from './rooms.js';
+import { readCredits } from './rules.js';
 import { toSlots } from './slots.js';
 import { clock, minutes, TIMEZONE } from './time.js';
 
@@ -24,7 +25,10 @@ export async function readOverview(page, query) {
   const cells = rooms.flatMap(room => room.cells);
   const status = !cells.some(cell => cell !== 'unknown') ? 'unverified' :
     cells.includes('unknown') || search.truncated ? 'partial' : 'complete';
+  // The allowance is yours, not the room's, so one room is enough to read it.
+  const credits = rows.length ? await readCredits(page, rows[0], query) : undefined;
   return { status, date: query.date, from: query.from, to: query.to, timezone: TIMEZONE, starts, rooms,
+    ...(credits !== undefined && { credits_minutes: credits }),
     truncated: search.truncated, checked_at: new Date().toISOString() };
 }
 

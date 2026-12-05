@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createClient } from '../client/index.js';
+import { creditsLeft } from '../core/rules.js';
 import { createSession } from '../core/session.js';
 import { today } from '../core/time.js';
 import { createHttpServer } from '../server/http.js';
@@ -52,6 +53,7 @@ test('draws a day overview, and marks half hours it could not read', async () =>
   assert.equal(result.status, 'partial');
   assert.equal(result.rooms.length, 2);
   assert.deepEqual(result.images.map(entry => entry.building), ['E2']);
+  assert.equal(result.credits_minutes, 240);
   assert.equal(Buffer.from(result.images[0].image, 'base64').subarray(1, 4).toString(), 'PNG');
 });
 
@@ -69,6 +71,11 @@ test('asks RBS whether chosen half hours are allowed, sending what its own page 
   delete sit.state.rule;
   assert.equal((await call('check', { ...input, slots: ['16:00'] })).reason, 'taken');
   await assert.rejects(call('check', { ...input, slots: [] }), { code: 'INVALID_TIME' });
+});
+
+test('reads the allowance the way the RBS page shows it', () => {
+  assert.deepEqual([240, 0, -30, -1, undefined, ''].map(Quota => creditsLeft([{ Quota }])),
+    [240, 0, 0, undefined, undefined, undefined]);
 });
 
 test('reuses the saved cookies after the browser restarts, without the password', async () => {
