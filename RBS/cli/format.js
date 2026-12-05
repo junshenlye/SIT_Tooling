@@ -25,7 +25,8 @@ export function format(command, result) {
   }
   if (command === 'plan') {
     return [...result.results.map(item => item.error ?
-      `${item.request.date} ${item.request.from}-${item.request.to}: ${item.error}` : format('find', item)),
+      `${item.request.date} ${item.request.from}-${item.request.to}: ${item.error}` : format('find', item) +
+        (item.rooms_left_out ? `\n${item.rooms_left_out} more free room(s). Name a building to see them.` : '')),
     'Nothing was booked.'].join('\n\n');
   }
   return [result.status, result.note].filter(Boolean).join(': ');

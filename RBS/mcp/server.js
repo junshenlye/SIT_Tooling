@@ -47,7 +47,8 @@ read('rbs_login', 'login', 'Sign the server in to RBS. Never ask for or handle t
   'If it returns LOGIN_BLOCKED, stop and tell the user; do not retry.', {});
 read('rbs_find_rooms', 'find', 'Find discussion rooms with verified free time. A status of "partial" or ' +
   '"unverified" means the answer is incomplete; say so.', search);
-read('rbs_find_many', 'plan', 'Search several wanted times at once, to pick rooms before rbs_prepare_bookings.',
+read('rbs_find_many', 'plan', 'Search several wanted times at once, to pick rooms before rbs_prepare_bookings. ' +
+  'Name buildings to get every free room; without them rooms_left_out says how many are not shown.',
   { items: z.array(z.object(search)).min(1).max(10) });
 read('rbs_room_schedule', 'schedule', 'Half-hour statuses for one exact room code.', { room: z.string(), ...window });
 read('rbs_list_bookings', 'bookings', "Read the signed-in user's bookings.",
