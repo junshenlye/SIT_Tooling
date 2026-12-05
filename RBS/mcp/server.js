@@ -57,7 +57,8 @@ read('rbs_list_bookings', 'bookings', "Read the signed-in user's bookings.",
 register('rbs_prepare_bookings', 'Step 1 of booking, for one or many bookings such as a month of sessions. ' +
   'Asks RBS whether each is allowed and books NOTHING. Give each item room codes in order of preference. ' +
   'The user has a weekly allowance (about 240 minutes of discussion rooms): items over it are left out. ' +
-  'A choice leaving a lone free half hour is refused (lone_gap). Takes some seconds per room tried.',
+  'A choice leaving a lone free half hour is refused (lone_gap). Ask for back-to-back time in one room as ' +
+  'ONE item: split up, a piece may be refused as leaving a gap. Takes some seconds per room tried.',
   { items: z.array(z.object({ ...window, rooms: z.array(z.string()).min(1).max(5),
     attendees: z.number().int().min(1).max(100), purpose: z.string().min(3).max(200) })).min(1).max(MAX_ITEMS) },
   { readOnlyHint: true }, (input, extra) => planner.prepare(input, long(extra)));
