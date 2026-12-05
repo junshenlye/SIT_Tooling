@@ -15,8 +15,7 @@
     "start": "node server/main.js",
     "test": "node --test --test-timeout=60000 test/*.test.js",
     "telegram": "node telegram/main.js",
-    "verify": "node scripts/verify.js",
-    "capture-booking": "node scripts/capture-booking.js"
+    "verify": "node scripts/verify.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

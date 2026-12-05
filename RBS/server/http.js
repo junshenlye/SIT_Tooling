@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { RbsError } from '../core/config.js';
 
-const ROUTES = new Set(['health', 'status', 'login', 'logout', 'find', 'overview', 'schedule', 'bookings', 'plan']);
+const ROUTES = new Set(['health', 'status', 'login', 'logout', 'find', 'overview', 'check', 'book', 'schedule', 'bookings', 'plan']);
 const STATUS = { LOGIN_BLOCKED: 423, LOGIN_REQUIRED: 409, BUSY: 429, ROOM_NOT_FOUND: 404 };
 const digest = value => createHash('sha256').update(value).digest();
 
@@ -20,7 +20,7 @@ async function readBody(request) {
   throw new RbsError('INVALID_REQUEST', 'Send a JSON object.');
 }
 
-export function createHttpServer({ service, token }) {
+export function createHttpServer({ service, token, bookToken }) {
   if (!token || token.length < 32) throw new RbsError('NOT_CONFIGURED', 'RBS_TOKEN must be at least 32 characters.');
   const expected = digest(`Bearer ${token}`);
 
@@ -36,6 +36,10 @@ export function createHttpServer({ service, token }) {
       const route = request.url.match(/^\/v1\/([a-z]+)$/)?.[1];
       if (request.method !== 'POST' || !ROUTES.has(route)) {
         return reply(404, { error: 'NOT_FOUND', message: 'Unknown request.' });
+      }
+      if (route === 'book' && !(bookToken &&
+        timingSafeEqual(digest(request.headers['x-rbs-book-token'] ?? ''), digest(bookToken)))) {
+        return reply(403, { error: 'BOOKING_NOT_ALLOWED', message: 'This client may not book.' });
       }
       reply(200, await service[route](await readBody(request)));
     } catch (error) {

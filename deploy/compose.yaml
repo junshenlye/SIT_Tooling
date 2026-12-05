@@ -24,7 +24,7 @@ services:
       - ../.env:/run/secrets/sit.env:ro
       - ./data:/data
 
-  # Starts only when telegram.env exists. It gets no SIT password and no cookie volume.
+  # Starts only when telegram.env exists. It gets no SIT password and no cookies.
   telegram:
     <<: *common
     profiles: [telegram]
@@ -36,3 +36,6 @@ services:
     environment:
       RBS_URL: http://server:8787
       RBS_ALLOW_HTTP: "1"
+    volumes:
+      # Only the booking token, so the bot can book. Cookies stay with the server.
+      - ./data/book-token:/data/book-token:ro
