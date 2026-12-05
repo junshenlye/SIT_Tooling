@@ -7,15 +7,16 @@ One rule: quick things are buttons, complex things go to the agent.
 | Goal | Taps | Path |
 | --- | ---: | --- |
 | Check a time | 3 + one per half hour | day -> room -> tick half hours -> `Confirm` |
-| Another building or part of the day | +1 | tap its tab |
+| Another building | +1 | tap its tab |
 | My bookings | 1 | `My bookings` |
 
 Commands: `/day` and `/bookings`. Anything else shows the day picker. No step needs typing or a model.
 
 - One picture per building, one row per room, one cell per half hour from 07:00 to 22:00. Green is free,
   red is booked, grey is closed, yellow could not be read.
-- Half hours work as on RBS: tap to tick, tap again to untick. Only free ones are offered, and they stay
-  ticked across the Morning, Afternoon and Evening tabs.
+- Half hours work as on RBS: the whole day on one screen, tap to tick, tap again to untick. `✖` is booked
+  and `–` is closed; neither can be ticked.
+- Rooms are labelled with their level, taken from the RBS code (`E6-04-05-DR303` is `L4 DR303`).
 - `Confirm` asks RBS's own rule check, the one its page runs before its confirmation box. It saves nothing.
   An answer the bot does not recognise is never shown as allowed.
 - Booking still happens on the RBS website.

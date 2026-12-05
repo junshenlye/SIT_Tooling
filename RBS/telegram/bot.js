@@ -1,13 +1,12 @@
 // Buttons only, no AI: day -> picture of a building -> room -> tick half hours -> confirm.
 // Every step is carried in the button itself, so a restart loses nothing.
 import { ORIGIN, BOOKING_PATH, RbsError } from '../core/config.js';
-import { shortNames } from '../core/overview.js';
+import { level, shortNames } from '../core/overview.js';
 import { clock, minutes, TIMEZONE, today } from '../core/time.js';
 
 const FIRST = 7 * 60;
 const LAST = 22 * 60;
 const FRESH_MS = 5 * 60_000; // How long one reading of a day is reused while choosing.
-const PERIODS = [['Morning', 0], ['Afternoon', 12 * 60], ['Evening', 17 * 60]];
 const MAX_ROOMS = 90; // Telegram refuses a keyboard of more than about 100 buttons.
 
 const MESSAGES = {
@@ -131,7 +130,7 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     return {
       photo: Buffer.from(result.images[buildings.indexOf(building)].image, 'base64'),
       text: lines.join('\n'),
-      rows: [...tabs, ...spread(rooms, 4), [daysButton, button('Refresh', `u|${date}|${building}`), rbsLink]],
+      rows: [...tabs, ...spread(rooms, 3), [daysButton, button('Refresh', `u|${date}|${building}`), rbsLink]],
     };
   }
 
@@ -144,33 +143,36 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     return { result, room, starts: room ? freeStarts(result, room) : [], gone };
   }
 
-  const title = (room, date) => `${room.room} · ${room.capacity ?? '?'} seats\n${dayLabel(date)}`;
+  const title = (room, date) => [
+    [room.building, level(room) && `Level ${level(room)}`, room.room.split('-').at(-1),
+      `${room.capacity ?? '?'} seats`].filter(Boolean).join(' · '),
+    room.room, dayLabel(date),
+  ].join('\n');
 
-  // Half hours work like RBS: tap to tick, tap again to untick, then confirm. One part of the day at a time.
-  async function room(date, code, wanted, value) {
+  // Half hours work like RBS: the whole day, tap to tick, tap again to untick, then confirm.
+  async function room(date, code, value) {
     const { result, room, starts, gone } = await pick(date, code);
     if (!starts.length) return gone;
     // Anything ticked that is no longer free is dropped.
     const chosen = starts.filter(start => ticked(decode(value), start));
     const mask = chosen.reduce((sum, start) => sum + slotBit(start), 0);
-    const periods = PERIODS.map(([label, from], i) => ({ label, index: String(i),
-      starts: starts.filter(start => minutes(start) >= from && minutes(start) < (PERIODS[i + 1]?.[1] ?? LAST)),
-    })).filter(period => period.starts.length);
-    const shown = periods.find(period => period.index === wanted) ?? periods[0];
-    const to = (index, next) => `r|${date}|${code}|${index}|${encode(next)}`;
-    const tabs = periods.length > 1 ? [periods.map(period =>
-      button(period === shown ? `• ${period.label} •` : period.label, to(period.index, mask)))] : [];
-    const times = shown.starts.map(start => chosen.includes(start) ?
-      button(`✅ ${start}`, to(shown.index, mask - slotBit(start))) :
-      button(start, to(shown.index, mask + slotBit(start))));
-    const lines = [title(room, date), `Free: ${freeRanges(starts)}`, '',
+    const to = next => `r|${date}|${code}|${encode(next)}`;
+    // Every half hour still ahead is shown; only free ones can be ticked.
+    const times = result.starts.map((start, i) => {
+      if (minutes(start) < firstTime(date)) return undefined;
+      if (chosen.includes(start)) return button(`✅ ${start}`, to(mask - slotBit(start)));
+      if (starts.includes(start)) return button(start, to(mask + slotBit(start)));
+      return button(`${{ taken: '✖', closed: '–' }[room.cells[i]] ?? '?'} ${start}`, 'x');
+    }).filter(Boolean);
+    const lines = [title(room, date), '',
       chosen.length ? `Selected: ${freeRanges(chosen)} (${duration(chosen.length)})` :
-        'Tap each half hour you want, then Confirm.'];
+        'Tap each half hour you want, then Confirm.',
+      '✖ booked   – closed'];
     if (leavesGap(room.cells, result.starts.map(start => chosen.includes(start)))) lines.push(GAP_NOTE);
-    const confirm = chosen.length ? [[button('Clear', to(shown.index, 0)),
+    const confirm = chosen.length ? [[button('Clear', to(0)),
       button(`Confirm ${duration(chosen.length)}`, `c|${date}|${code}|${encode(mask)}`)]] : [];
     return { text: lines.join('\n'),
-      rows: [...tabs, ...spread(times, 4), ...confirm, [button('« Rooms', `d|${date}|${room.building}`), daysButton]] };
+      rows: [...spread(times, 4), ...confirm, [button('« Rooms', `d|${date}|${room.building}`), daysButton]] };
   }
 
   // Asks RBS itself whether the ticked half hours are allowed. Nothing is booked.
@@ -187,7 +189,7 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     if (answer.credits_minutes !== undefined) lines.push(`Your credits: ${answer.credits_minutes} min.`);
     if (leavesGap(room.cells, result.starts.map(start => chosen.includes(start)))) lines.push(GAP_NOTE);
     if (answer.reason === 'taken') readings.delete(date);
-    const change = button('« Change times', `r|${date}|${code}||${value}`);
+    const change = button('« Change times', `r|${date}|${code}|${value}`);
     return { text: lines.join('\n'),
       rows: [...(answer.verdict === 'refused' ? [] : [[rbsLink]]), [change, daysButton]] };
   }
@@ -240,6 +242,8 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     if (press) await telegram('answerCallbackQuery', { callback_query_id: press.id }).catch(() => {});
     const command = update.message?.text?.trim().split(/[\s@]/)[0];
     const data = press?.data ?? (command === '/bookings' ? 'my' : 'menu');
+    // A booked time on the picker: tapping it does nothing, and must not cancel what is loading.
+    if (data === 'x') return;
     const turn = Symbol();
     newest = turn;
     newestOn = press && message.message_id;

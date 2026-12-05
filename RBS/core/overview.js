@@ -30,10 +30,16 @@ export async function readOverview(page, query) {
 
 const escape = value => String(value).replace(/[&<>"]/g, character => `&#${character.charCodeAt(0)};`);
 
-// "E2-03-07-DR209" -> "DR209" within a building's picture and buttons, unless two rooms would then look alike.
+// RBS names rooms building-level-unit-room: "E6-04-05-DR303" is room DR303 on level 4 of E6.
+export function level({ room }) {
+  const parts = room.split('-');
+  return parts.length < 4 ? undefined : parts[1].replace(/^0+(?=.)/, '');
+}
+
+// "L4 DR303" within a building's picture and buttons, unless two rooms would then look alike.
 export function shortNames(rooms) {
-  const last = room => room.room.split('-').at(-1);
-  return rooms.map(room => rooms.filter(other => last(other) === last(room)).length > 1 ? room.room : last(room));
+  const short = room => level(room) ? `L${level(room)} ${room.room.split('-').at(-1)}` : room.room;
+  return rooms.map(room => rooms.filter(other => short(other) === short(room)).length > 1 ? room.room : short(room));
 }
 
 // One building per picture: large enough to read on a phone without zooming.
@@ -51,7 +57,10 @@ export function overviewHtml({ date, status, starts, rooms, checked_at: checkedA
   }).join('');
   const shown = rooms.filter(room => room.building === building);
   const names = shortNames(shown);
-  const body = shown.map((room, index) => `<tr><td class="name">${escape(names[index])}</td>` +
+  // A space between levels.
+  const body = shown.map((room, index) =>
+    `<tr${index && level(shown[index - 1]) !== level(room) ? ' class="level"' : ''}>` +
+    `<td class="name">${escape(names[index])}</td>` +
     room.cells.map((cell, i) => `<td${hour(starts[i])}><b class="${cell}">${cell === 'unknown' ? '?' : ''}</b></td>`)
       .join('') + '</tr>').join('');
   return `<!doctype html><meta charset="utf-8"><style>
@@ -59,10 +68,11 @@ export function overviewHtml({ date, status, starts, rooms, checked_at: checkedA
       background: #fff; color: #16181d; }
     h1 { font-size: 40px; margin: 0 0 14px; } p { margin: 0 0 22px; color: #6b7280; }
     table { width: 100%; table-layout: fixed; border-collapse: collapse; }
-    col.name { width: 150px; } th { font-size: 20px; font-weight: 500; text-align: left; color: #6b7280;
+    col.name { width: 170px; } th { font-size: 20px; font-weight: 500; text-align: left; color: #6b7280;
       padding: 0 0 8px 3px; }
     td { padding: 3px 1px; } td.hour { padding-left: 4px; }
     td.name { padding: 0; font-weight: 600; white-space: nowrap; overflow: hidden; font-size: 23px; }
+    tr.level td { padding-top: 22px; } tr.level td.name { vertical-align: bottom; padding-bottom: 7px; }
     b { display: block; height: 32px; border-radius: 4px; text-align: center; line-height: 32px; font-size: 18px; }
     .free { background: #2fb56a; } .taken { background: #ee6c64; } .closed { background: #d7dae0; }
     .unknown { background: #ffd35c; }

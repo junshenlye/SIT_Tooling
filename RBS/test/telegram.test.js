@@ -83,8 +83,8 @@ test('ticking half hours then Confirm asks RBS, and books nothing', async () => 
   assert.equal(picture.photo.toString(), 'e6');
   assert.match(picture.caption, /E6: 1 of 1 rooms/);
   const rooms = picture.reply_markup.inline_keyboard.flat();
-  assert.ok(!rooms.some(entry => entry.text === 'DR209'));
-  await bot.tap(rooms.find(entry => entry.text === 'DR303').callback_data, [{}]);
+  assert.ok(!rooms.some(entry => entry.text === 'L3 DR209'));
+  await bot.tap(rooms.find(entry => entry.text === 'L4 DR303').callback_data, [{}]);
   assert.equal(bot.sent.at(-1).method, 'deleteMessage', 'the picture is replaced, not left behind');
   const screen = () => bot.sent.findLast(entry => entry.text);
   const choose = async label => {
@@ -93,12 +93,16 @@ test('ticking half hours then Confirm asks RBS, and books nothing', async () => 
     assert.ok(Buffer.byteLength(choice.callback_data) <= 64);
     await bot.tap(choice.callback_data);
   };
-  assert.match(screen().text, /Free: 07:00–15:00, 16:00–22:00/);
-  assert.ok(!screen().reply_markup.inline_keyboard.flat().some(entry => /Confirm/.test(entry.text)));
-  await choose('• Morning •');
+  assert.match(screen().text, /E6 · Level 4 · DR303 · 8 seats/);
+  const grid = screen().reply_markup.inline_keyboard.flat();
+  assert.equal(grid.filter(entry => /\d\d:\d\d$/.test(entry.text)).length, 30, 'the whole day on one screen');
+  const booked = grid.find(entry => entry.text === '✖ 15:00');
+  const before = bot.sent.length;
+  await bot.tap(booked.callback_data);
+  assert.deepEqual(bot.sent.slice(before).map(entry => entry.method), ['answerCallbackQuery']);
+  assert.ok(!grid.some(entry => /Confirm/.test(entry.text)));
   await choose('07:00');
   await choose('07:30');
-  await choose('Afternoon');
   await choose('13:00');
   await choose('13:30');
   assert.match(screen().text, /Selected: 07:00–08:00, 13:00–14:00 \(2 h\)/);
@@ -147,11 +151,12 @@ test('refresh reads RBS again', async () => {
   assert.equal(bot.calls.length, 2);
 });
 
-test('today is read from the next half hour and offers no passed times', async () => {
+test('today is read from the next half hour and shows no passed times', async () => {
   const bot = setup();
   await bot.tap('r|2026-12-05|E6-04-05-DR303');
   assert.deepEqual(bot.calls[0][1], { date: '2026-12-05', from: '14:30', to: '22:00' });
-  assert.match(bot.last().text, /Free: 14:30–15:00, 16:00–22:00/);
+  const times = bot.buttons().map(entry => entry.text).filter(text => /\d\d:\d\d$/.test(text));
+  assert.deepEqual(times.slice(0, 3), ['14:30', '✖ 15:00', '✖ 15:30']);
 });
 
 test('says when nothing could be checked or sign-in is blocked', async () => {
@@ -229,7 +234,6 @@ test('the bot drives a real server and browser against the fake SIT', async t =>
   assert.equal(picture.photo.subarray(1, 4).toString(), 'PNG');
   assert.match(picture.caption, /E2: 2 of 2 rooms/);
   await bot.tap(picture.reply_markup.inline_keyboard.flat()[0].callback_data, [{}]);
-  assert.match(bot.sent.findLast(entry => entry.text).text, /Free: 14:00–15:00/);
   const choose = async label => bot.tap(bot.sent.findLast(entry => entry.text)
     .reply_markup.inline_keyboard.flat().find(entry => entry.text === label).callback_data);
   await choose('14:00');
