@@ -47,7 +47,8 @@ read('rbs_login', 'login', 'Sign the server in to RBS. Never ask for or handle t
   'If it returns LOGIN_BLOCKED, stop and tell the user; do not retry.', {});
 read('rbs_find_rooms', 'find', 'Find discussion rooms with verified free time. A status of "partial" or ' +
   '"unverified" means the answer is incomplete; say so.', search);
-read('rbs_find_many', 'plan', 'Search several wanted times at once, to pick rooms before rbs_prepare_bookings.',
+read('rbs_find_many', 'plan', 'Search several wanted times at once, to pick rooms before rbs_prepare_bookings. ' +
+  'Name buildings to get every free room; without them rooms_left_out says how many are not shown.',
   { items: z.array(z.object(search)).min(1).max(10) });
 read('rbs_room_schedule', 'schedule', 'Half-hour statuses for one exact room code.', { room: z.string(), ...window });
 read('rbs_list_bookings', 'bookings', "Read the signed-in user's bookings.",
@@ -56,7 +57,8 @@ read('rbs_list_bookings', 'bookings', "Read the signed-in user's bookings.",
 register('rbs_prepare_bookings', 'Step 1 of booking, for one or many bookings such as a month of sessions. ' +
   'Asks RBS whether each is allowed and books NOTHING. Give each item room codes in order of preference. ' +
   'The user has a weekly allowance (about 240 minutes of discussion rooms): items over it are left out. ' +
-  'A choice leaving a lone free half hour is refused (lone_gap). Takes some seconds per room tried.',
+  'A choice leaving a lone free half hour is refused (lone_gap). Ask for back-to-back time in one room as ' +
+  'ONE item: split up, a piece may be refused as leaving a gap. Takes some seconds per room tried.',
   { items: z.array(z.object({ ...window, rooms: z.array(z.string()).min(1).max(5),
     attendees: z.number().int().min(1).max(100), purpose: z.string().min(3).max(200) })).min(1).max(MAX_ITEMS) },
   { readOnlyHint: true }, (input, extra) => planner.prepare(input, long(extra)));

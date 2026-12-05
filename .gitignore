@@ -9,3 +9,4 @@ session.json
 login-blocked.json
 *.log
 .DS_Store
+telegram.env

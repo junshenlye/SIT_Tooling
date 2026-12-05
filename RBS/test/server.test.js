@@ -253,6 +253,14 @@ test('a plan searches each slot and books nothing', async () => {
   assert.deepEqual(result.results.map(item => item.total_rooms), [2, 2]);
 });
 
+test('a plan for named buildings lists every free room, and says when it leaves any out', async () => {
+  const rooms = Array.from({ length: 25 }, (_, i) => ({ room: `E2-04-${i}` }));
+  const service = createService({ session: { run: async () => ({ status: 'complete', rooms }), close: async () => {} } });
+  const [named, anywhere] = (await service.plan({ items: [{ ...search, buildings: ['E2'] }, search] })).results;
+  assert.deepEqual([named.rooms.length, named.rooms_left_out], [25, undefined]);
+  assert.deepEqual([anywhere.rooms.length, anywhere.rooms_left_out], [20, 5]);
+});
+
 test('identical searches share one visit, and a short cache serves repeats', async () => {
   let runs = 0;
   const service = createService({ session: { run: async () => { runs++; return { status: 'complete', rooms: [] }; } } });

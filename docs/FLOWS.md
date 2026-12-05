@@ -84,7 +84,11 @@ In Telegram, after `Confirm` says RBS allows it: tap the number of people, then 
 6. Booking and cancelling need a second token (`book-token` in the data folder, or `RBS_BOOK_TOKEN`). The bot and the
    agent send it; the command line does not.
 
-A real booking from the bot was reported `BOOKED` on 5 Dec 2026.
+A real booking from the bot was reported `BOOKED` on 5 Dec 2026. Through MCP, four 30-minute bookings and one
+1-hour booking were reported `booked` the same day; the list shows a longer booking as one entry (`07:00-08:00`).
+
+RBS mentions a maximum of 5 bookings. With 5 upcoming, its pre-check still said a further one was allowed, so
+what the maximum counts is unknown. A refusal at saving time is reported as not booked.
 
 ## Cancelling
 

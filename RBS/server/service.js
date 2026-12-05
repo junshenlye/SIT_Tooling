@@ -3,6 +3,7 @@ import { RbsError } from '../core/config.js';
 import { createQueue } from './queue.js';
 
 const PLAN_LIMIT = 10;
+const ANYWHERE_ROOMS = 20; // Rooms listed per search when no building narrows it down.
 const STOP = new Set(['LOGIN_BLOCKED', 'NOT_CONFIGURED', 'BROWSER_FAILED', 'PORTAL_UNAVAILABLE', 'BUSY']);
 
 export function createService({ session, queue = createQueue(), cacheMs = 30_000, deadlineMs = 150_000,
@@ -118,7 +119,11 @@ export function createService({ session, queue = createQueue(), cacheMs = 30_000
         }
         try {
           const found = await find(item);
-          results.push({ request: item, ...found, rooms: found.rooms.slice(0, 5), total_rooms: found.rooms.length });
+          // Named buildings are listed in full: a room missing here would be taken to be unavailable.
+          const rooms = item.buildings?.length ? found.rooms : found.rooms.slice(0, ANYWHERE_ROOMS);
+          const left = found.rooms.length - rooms.length;
+          results.push({ request: item, ...found, rooms, total_rooms: found.rooms.length,
+            ...(left && { rooms_left_out: left }) });
         } catch (error) {
           if (!(error instanceof RbsError)) throw error;
           results.push({ request: item, error: error.code, message: error.message });
