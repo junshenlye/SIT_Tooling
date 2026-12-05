@@ -7,7 +7,7 @@ import { connect } from '../client/index.js';
 import { RbsError } from '../core/config.js';
 import { createPlanner, MAX_ITEMS } from './plan.js';
 
-const server = new McpServer({ name: 'sit-rbs', version: '0.4.0' });
+const server = new McpServer({ name: 'sit-rbs', version: '1.0.0' });
 const date = z.string().describe('YYYY-MM-DD, Singapore');
 const time = z.string().describe('HH:MM, on the hour or half hour');
 const window = { date, from: time, to: time };
