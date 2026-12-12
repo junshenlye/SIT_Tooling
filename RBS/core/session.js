@@ -6,6 +6,7 @@ import { timed } from '../shared/timing.js';
 
 const HOST = new URL(ORIGIN).hostname;
 const MAX_AGE = 24 * 60 * 60 * 1000;
+const REUSE_MS = 2 * 60 * 1000; // How long a loaded booking page serves further reads.
 const COOKIE = /^(?:\.AspNet\.Cookies(?:C\d+)?|ASP\.NET_SessionId|__RequestVerificationToken|AWSALB(?:CORS)?)$/;
 
 const isRbsCookie = cookie => cookie.domain?.replace(/^\./, '') === HOST && COOKIE.test(cookie.name);
@@ -116,8 +117,10 @@ export function createSession({ launch = launchContext, prepare, credentials = l
   }
 
   // Leaves the page on a verified, signed-in booking page, using the password only if needed.
-  async function ready(allowLogin) {
+  async function ready(allowLogin, reuse) {
     const state = await timed('start browser', start);
+    // Reads taken close together share one page load. Every request still asks RBS live.
+    if (reuse && Date.now() - state.openedAt < REUSE_MS && await onBookingPage(state.page)) return state.page;
     if (!await timed('open booking page', () => openBookingPage(state.page))) {
       if (!allowLogin) throw new RbsError('LOGIN_REQUIRED', 'You are not signed in to RBS.');
       await state.context.clearCookies();
@@ -127,20 +130,26 @@ export function createSession({ launch = launchContext, prepare, credentials = l
       state.signedInAt = Date.now();
     }
     await saveCookies(state.context, state.signedInAt, sessionFile);
+    state.openedAt = Date.now();
     return state.page;
   }
 
   // A task is repeated once if the session expires while it runs, so it must be safe to run twice:
   // reads are; booking and cancelling remember that they have sent, and send nothing the second time.
-  async function run(task, { allowLogin = true } = {}) {
+  // `reuse` is for reads that send requests: only a request can show that a kept page has expired.
+  async function run(task, { allowLogin = true, reuse = false } = {}) {
     try {
       try {
-        return await task(await ready(allowLogin));
+        return await task(await ready(allowLogin, reuse));
       } catch (error) {
-        if (error.code !== 'LOGIN_REQUIRED' || !allowLogin) throw error;
+        // An expired page that was kept may answer oddly rather than ask for sign-in, so any refusal
+        // of a kept page's read is tried once more on a freshly loaded one.
+        const stale = reuse && error.code === 'UNEXPECTED_RESPONSE';
+        if (!stale && (error.code !== 'LOGIN_REQUIRED' || !allowLogin)) throw error;
         return await task(await ready(true));
       }
     } catch (error) {
+      if (current) current.openedAt = 0;
       // Start clean next time after anything unexpected, such as a crashed page.
       if (!(error instanceof RbsError)) await close();
       throw error;

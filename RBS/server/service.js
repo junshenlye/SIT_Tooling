@@ -43,7 +43,7 @@ export function createService({ session, queue = createQueue(), cacheMs = 30_000
     for (const [other, entry] of cache) if (entry.expires <= now()) cache.delete(other);
     if (cache.has(key)) return cache.get(key).result;
     const entry = { expires: Infinity };
-    entry.result = locked(() => session.run(task)).then(result => {
+    entry.result = locked(() => session.run(task, { reuse: true })).then(result => {
       entry.expires = result.status === 'unverified' ? 0 : now() + cacheMs;
       return result;
     }, error => {

@@ -130,6 +130,7 @@ Booking and cancelling also need a second token. On the server's own machine it 
 - One RBS request runs at a time. Up to 10 wait; more get `BUSY`.
 - A job running over 150 seconds is stopped (`TIMEOUT`).
 - Identical searches share one visit and are reused for 30 seconds. `checked_at` shows the age.
+- Reads within 2 minutes of each other reuse the loaded booking page. Room data is still asked of RBS each time.
 - `complete`: every room found was checked. `partial`: some were not. `unverified`: nothing could be checked, so do
   not read it as "all booked".
 

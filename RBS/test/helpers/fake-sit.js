@@ -2,7 +2,7 @@
 import { LOGIN_HOST, ORIGIN } from '../../shared/config.js';
 
 export function fakeSit({ rooms = ['a', 'b'] } = {}) {
-  const state = { passwords: 0, searches: 0, valid: new Set(), delay: 0, active: 0, overlap: 0,
+  const state = { pages: 0, passwords: 0, searches: 0, valid: new Set(), delay: 0, active: 0, overlap: 0,
     saves: [], bookings: [], saveResult: 'success', recordSave: true, cancels: [], cancelResult: 'success' };
   // A booking's number, defaulting to its place in the list.
   const idOf = (booking, i) => booking.id ?? `BKG0000000${i + 1}`;
@@ -31,6 +31,7 @@ export function fakeSit({ rooms = ['a', 'b'] } = {}) {
       const cookie = (await context.cookies(ORIGIN)).find(item => item.name === '.AspNet.Cookies');
       const signedIn = state.valid.has(cookie?.value);
       if (url.pathname === '/SRB001/SRB001Page') {
+        state.pages++;
         return signedIn ? html('<input type="hidden" name="__RequestVerificationToken" value="x">') : go(login);
       }
       if (url.pathname === '/') return signedIn ? html('home') : go(login);
