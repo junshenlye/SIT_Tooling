@@ -2,7 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { DATA_DIR } from '../core/config.js';
+import { DATA_DIR } from './config.js';
 
 export async function bookToken({ create = false, directory = DATA_DIR } = {}) {
   if (process.env.RBS_BOOK_TOKEN) return process.env.RBS_BOOK_TOKEN;

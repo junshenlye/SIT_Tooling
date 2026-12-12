@@ -1,10 +1,10 @@
 // Asks RBS whether chosen half hours break its booking rules. This is the check its own page runs before
 // showing the confirmation box. Nothing is reserved or saved.
-import { RbsError } from './config.js';
-import { leavesLoneGap } from './gap.js';
+import { RbsError } from '../shared/config.js';
+import { leavesLoneGap } from '../shared/gap.js';
 import { post, searchRooms } from './portal.js';
 import { describe, usable } from './rooms.js';
-import { clock, minutes, portalDate } from './time.js';
+import { clock, minutes, portalDate } from '../shared/time.js';
 
 // The replies RBS's own page understands. Anything else is "unknown", never "ok".
 const REFUSALS = {

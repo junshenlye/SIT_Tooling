@@ -2,9 +2,9 @@
 // take the exact lines the user was shown, so the agent app's permission prompt says what will happen.
 import { randomUUID } from 'node:crypto';
 import { wasNotSent } from '../client/index.js';
-import { overlaps } from '../core/book.js';
-import { RbsError } from '../core/config.js';
-import { clock, minutes } from '../core/time.js';
+import { overlaps } from '../shared/rows.js';
+import { RbsError } from '../shared/config.js';
+import { clock, minutes } from '../shared/time.js';
 
 export const MAX_ITEMS = 20;
 const PLAN_MS = 15 * 60_000;

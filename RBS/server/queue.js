@@ -1,4 +1,4 @@
-import { RbsError } from '../core/config.js';
+import { RbsError } from '../shared/config.js';
 
 // RBS gets one request at a time. This is the only lock, and only the server holds it.
 export function createQueue({ limit = 10 } = {}) {

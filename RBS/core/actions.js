@@ -2,11 +2,11 @@
 import { book, bookQuery } from './book.js';
 import { cancel } from './cancel.js';
 import { bookingStatus, listBookings } from './bookings.js';
-import { RbsError } from './config.js';
+import { RbsError } from '../shared/config.js';
 import { overview } from './overview.js';
 import { findQuery, findRooms, roomSchedule } from './rooms.js';
 import { checkSlots } from './rules.js';
-import { clock, currentHalfHour, minutes, today, validateWindow } from './time.js';
+import { clock, currentHalfHour, minutes, today, validateWindow } from '../shared/time.js';
 
 function roomCode(room) {
   if (typeof room !== 'string' || !/^[A-Z0-9][A-Z0-9-]{2,99}$/i.test(room)) {
@@ -20,8 +20,12 @@ export const actions = {
     const query = findQuery(input);
     return { query, task: page => findRooms(page, query) };
   },
-  overview({ date, from = '07:00', to = '22:00', buildings }) {
-    const query = findQuery({ date, from, to, duration: 30, buildings });
+  // `only` names the one building to read ('' for the first). Without it, every building is read.
+  overview({ date, from = '07:00', to = '22:00', buildings, only }) {
+    if (only !== undefined && (typeof only !== 'string' || only.length > 40)) {
+      throw new RbsError('INVALID_BUILDING', 'Give one building name.');
+    }
+    const query = { ...findQuery({ date, from, to, duration: 30, buildings }), only };
     return { query, task: page => overview(page, query) };
   },
   schedule({ room, date, from, to }) {

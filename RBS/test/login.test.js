@@ -4,7 +4,7 @@ import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { LOGIN_HOST, ORIGIN } from '../core/config.js';
+import { LOGIN_HOST, ORIGIN } from '../shared/config.js';
 import { autoSignIn, loadCredentials } from '../core/login.js';
 import { launchContext } from '../core/session.js';
 
@@ -81,7 +81,7 @@ test('an exposed settings file is named in the error', { skip: process.platform 
   const { chmod, mkdtemp, rm, writeFile } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
-  const { readEnvFile } = await import('../core/login.js');
+  const { readEnvFile } = await import('../shared/env.js');
   const directory = await mkdtemp(join(tmpdir(), 'sit-rbs-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const file = join(directory, 'telegram.env');

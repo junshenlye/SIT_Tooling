@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Live check against real RBS, through your running server. Read-only. Run it yourself.
 import { connect } from '../client/index.js';
-import { today } from '../core/time.js';
+import { today } from '../shared/time.js';
 
 const date = today(new Date(Date.now() + 86_400_000));
 let failed = false;

@@ -1,5 +1,5 @@
 // Your bookings, from the same data request the dashboard table is filled by.
-import { RbsError } from './config.js';
+import { RbsError } from '../shared/config.js';
 import { post } from './portal.js';
 
 // RBS's names for its dashboard tabs.

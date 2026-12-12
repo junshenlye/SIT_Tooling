@@ -3,7 +3,7 @@
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { connect } from '../client/index.js';
-import { RbsError } from '../core/config.js';
+import { RbsError } from '../shared/config.js';
 import { unlock } from '../core/login.js';
 import { format } from './format.js';
 

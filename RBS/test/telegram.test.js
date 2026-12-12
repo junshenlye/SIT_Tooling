@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createClient } from '../client/index.js';
-import { RbsError } from '../core/config.js';
+import { RbsError } from '../shared/config.js';
 import { createSession } from '../core/session.js';
-import { today } from '../core/time.js';
+import { today } from '../shared/time.js';
 import { createHttpServer } from '../server/http.js';
 import { createService } from '../server/service.js';
 import { createBot } from '../telegram/bot.js';
@@ -205,7 +205,7 @@ test('refresh reads RBS again', async () => {
 test('today is read from the next half hour and shows no passed times', async () => {
   const bot = setup();
   await bot.tap('r|2026-12-05|E6-04-05-DR303');
-  assert.deepEqual(bot.calls[0][1], { date: '2026-12-05', from: '14:30', to: '22:00' });
+  assert.deepEqual(bot.calls[0][1], { date: '2026-12-05', from: '14:30', to: '22:00', only: 'E6' });
   const times = bot.buttons().map(entry => entry.text).filter(text => /\d\d:\d\d$/.test(text));
   assert.deepEqual(times.slice(0, 3), ['14:30', '✖ 15:00', '✖ 15:30']);
 });
@@ -304,6 +304,22 @@ test('a choice that strands a lone half hour cannot be confirmed', async () => {
   assert.ok(!bot.buttons().some(entry => /^Confirm/.test(entry.text)));
   await bot.tap(`r|2026-12-06|E6-04-05-DR303|${(2 ** 14 + 2 ** 15).toString(36)}`);
   assert.ok(bot.buttons().some(entry => entry.text === 'Confirm 1 h'));
+});
+
+test('reads one building at a time and reopens on the one looked at last', async () => {
+  const bot = setup(async (route, body) => {
+    const whole = reading(body.date);
+    const building = body.only || 'E2';
+    return { ...whole, buildings: ['E2', 'E6'], rooms: whole.rooms.filter(r => r.building === building),
+      images: whole.images.filter(image => image.building === building) };
+  });
+  await bot.tap('d|2026-12-06');
+  const first = bot.sent.findLast(entry => entry.method === 'sendPhoto');
+  assert.ok(first.reply_markup.inline_keyboard.flat().some(entry => entry.text === 'E6'), 'the other building has a tab');
+  await bot.tap('d|2026-12-06|E6', [{}]);
+  await bot.tap('r|2026-12-06|E6-04-05-DR303', [{}]);
+  await bot.tap('d|2026-12-06');
+  assert.deepEqual(bot.calls.map(([, body]) => body.only), ['', 'E6']);
 });
 
 test('the bot drives a real server and browser against the fake SIT', async t => {

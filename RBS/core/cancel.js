@@ -2,7 +2,7 @@
 // once, and "cancelled" is reported only once your booking list shows it. RBS keeps a cancelled booking in
 // the list with a status such as "Cancelled With Penalty"; it may also drop it.
 import { listBookings } from './bookings.js';
-import { ORIGIN, RbsError } from './config.js';
+import { ORIGIN, RbsError } from '../shared/config.js';
 import { post } from './portal.js';
 
 const CANCEL_PAGE = '/DHB001/BookingCancel';

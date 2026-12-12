@@ -1,10 +1,10 @@
 // Buttons only, no AI: day -> picture of a building -> room -> tick half hours -> confirm -> book.
 // My bookings -> cancel. A button carries its step; only a final Book or Cancel button is forgotten on restart.
-import { ORIGIN, BOOKING_PATH, RbsError } from '../core/config.js';
+import { ORIGIN, BOOKING_PATH, RbsError } from '../shared/config.js';
 import { wasNotSent } from '../client/index.js';
-import { leavesLoneGap } from '../core/gap.js';
-import { level, shortNames } from '../core/overview.js';
-import { clock, minutes, TIMEZONE, today } from '../core/time.js';
+import { leavesLoneGap } from '../shared/gap.js';
+import { level, shortNames } from '../shared/rooms.js';
+import { clock, minutes, TIMEZONE, today } from '../shared/time.js';
 
 const FIRST = 7 * 60;
 const LAST = 22 * 60;
@@ -88,7 +88,8 @@ function freeRanges(starts) {
 }
 
 export function createBot({ telegram, rbs, userId, now = () => new Date(), report = () => {} }) {
-  const readings = new Map(); // date -> { result, at }
+  const readings = new Map(); // "date|building" -> { result, at }
+  let lastBuilding = ''; // The day picture opens on the building looked at last.
   const offers = new Map(); // id -> a checked choice waiting for the "Book" tap. Used once.
   let offerCount = 0;
 
@@ -100,16 +101,26 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
   }
 
   const firstTime = date => date === today(now()) ? Math.max(FIRST, nextHalfHour(now())) : FIRST;
-  const fresh = date => {
-    const reading = readings.get(date);
+  const fresh = (date, building) => {
+    const reading = readings.get(`${date}|${building}`);
     return reading && now() - reading.at < FRESH_MS ? reading.result : undefined;
   };
+  const forget = date => {
+    for (const key of readings.keys()) if (key.startsWith(`${date}|`)) readings.delete(key);
+  };
+  const buildingOf = code => code.split('-')[0];
 
-  async function read(date) {
-    const cached = fresh(date);
+  // One building is read at a time, which is a fraction of the work of reading them all.
+  async function read(date, building) {
+    const cached = fresh(date, building);
     if (cached) return cached;
-    const result = await rbs('overview', { date, from: clock(firstTime(date)), to: clock(LAST) });
-    if (result.status !== 'unverified') readings.set(date, { result, at: now() });
+    const result = await rbs('overview',
+      { date, from: clock(firstTime(date)), to: clock(LAST), only: building });
+    if (result.status !== 'unverified') {
+      const entry = { result, at: now() };
+      readings.set(`${date}|${building}`, entry);
+      for (const image of result.images ?? []) readings.set(`${date}|${image.building}`, entry);
+    }
     return result;
   }
 
@@ -130,15 +141,17 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
   // The picture of one building, with a button for each of its rooms that still has time.
   async function day(date, wanted) {
     if (firstTime(date) >= LAST) return { text: 'Too late for today.', rows: [[daysButton]] };
-    const result = await read(date);
+    const result = await read(date, wanted ?? lastBuilding);
     if (!result.images?.length) {
       return { text: `${dayLabel(date)}\nCould not check any room. This does NOT mean they are all booked.`,
         rows: [[rbsLink], [daysButton]] };
     }
     const open = building => result.rooms.filter(room => room.building === building &&
       freeStarts(result, room).length);
-    const buildings = result.images.map(image => image.building);
-    const building = buildings.includes(wanted) ? wanted : buildings.find(name => open(name).length) ?? buildings[0];
+    const pictured = result.images.map(image => image.building);
+    const building = pictured.includes(wanted) ? wanted : pictured.find(name => open(name).length) ?? pictured[0];
+    const buildings = result.buildings ?? pictured;
+    lastBuilding = building;
     const all = result.rooms.filter(room => room.building === building);
     const names = shortNames(all);
     const free = open(building);
@@ -150,7 +163,7 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
       button(name === building ? `• ${name} •` : name, `d|${date}|${name}`)), 5) : [];
     const rooms = free.slice(0, MAX_ROOMS).map(room => button(names[all.indexOf(room)], `r|${date}|${room.room}`));
     return {
-      photo: Buffer.from(result.images[buildings.indexOf(building)].image, 'base64'),
+      photo: Buffer.from(result.images[pictured.indexOf(building)].image, 'base64'),
       text: lines.join('\n'),
       rows: [...tabs, ...spread(rooms, 3), [daysButton, button('Refresh', `u|${date}|${building}`), rbsLink]],
     };
@@ -158,7 +171,7 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
 
   // Looks the room up in the reading; `gone` is the screen to show if it is no longer there.
   async function pick(date, code) {
-    const result = await read(date);
+    const result = await read(date, buildingOf(code));
     const room = result.rooms?.find(entry => entry.room === code);
     const gone = { text: 'That is no longer free, or could not be read.',
       rows: [[button('See the day', `d|${date}`), daysButton]] };
@@ -217,7 +230,7 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     else lines.push('RBS gave an answer I do not recognise, so I cannot say if this is allowed.');
     if (answer.credits_minutes !== undefined) lines.push(allowance(answer));
     // The reading no longer matches RBS, so the next screen reads again.
-    if (['taken', 'credits', 'lone_gap'].includes(answer.reason)) readings.delete(date);
+    if (['taken', 'credits', 'lone_gap'].includes(answer.reason)) forget(date);
     const change = button('« Change times', `r|${date}|${code}|${value}`);
     const people = Array.from({ length: Math.min(room.capacity ?? 8, 8) }, (_, i) =>
       button(String(i + 1), `p|${date}|${code}|${value}|${i + 1}`));
@@ -269,7 +282,7 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
       report(new Error(`Booking outcome unknown: ${error.code ?? error.name}`));
       return unclear;
     } finally {
-      readings.delete(date);
+      forget(date);
     }
     if (answer.status === 'booked') {
       return { text: [...head, `✅ BOOKED (${answer.state}).`, `${attendees} people · ${PURPOSES[purpose]}`].join('\n'),
@@ -337,14 +350,16 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     const [kind, date, ...args] = data.split('|');
     if (kind === 'my') return [true, bookings];
     if (kind === 'u') {
-      readings.delete(date);
+      forget(date);
       return [true, () => day(date, ...args)];
     }
     if (kind === 'k') return [false, () => askCancel(date)];
     if (kind === 'z') return [true, () => cancelBooking(date)];
     const build = { d: day, r: room, c: confirm, p: review, b: reserve }[kind];
     // Confirm and Book always ask RBS, so they always wait.
-    return build && date ? [kind === 'c' || kind === 'b' || !fresh(date), () => build(date, ...args)] : [false, home];
+    // The day picture is for a building; every other screen is for a room, whose building its code names.
+    const building = kind === 'd' ? args[0] ?? lastBuilding : kind === 'b' ? '' : buildingOf(args[0] ?? '');
+    return build && date ? [kind === 'c' || kind === 'b' || !fresh(date, building), () => build(date, ...args)] : [false, home];
   }
 
   const keyboard = screen => ({ inline_keyboard: screen.rows });
@@ -410,7 +425,7 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     };
     try {
       const waiting = booking ? `${parts[0] === 'z' ? 'Cancelling' : 'Booking'}, please wait. Do not tap again...` :
-        'Checking RBS, about 20 seconds...';
+        'Checking RBS, a few seconds...';
       if (slow) await show({ text: waiting, rows: [] });
       const screen = await build();
       // Overtaken: the outcome of a booking is still delivered, as its own message.

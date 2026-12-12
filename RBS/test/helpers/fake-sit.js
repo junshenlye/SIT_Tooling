@@ -1,5 +1,5 @@
 // A stand-in for SIT sign-in and RBS. Every browser request is answered here; nothing leaves the machine.
-import { LOGIN_HOST, ORIGIN } from '../../core/config.js';
+import { LOGIN_HOST, ORIGIN } from '../../shared/config.js';
 
 export function fakeSit({ rooms = ['a', 'b'] } = {}) {
   const state = { passwords: 0, searches: 0, valid: new Set(), delay: 0, active: 0, overlap: 0,

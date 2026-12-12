@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createClient } from '../client/index.js';
-import { sameBooking } from '../core/book.js';
+import { sameBooking } from '../shared/rows.js';
 import { creditsLeft } from '../core/rules.js';
 import { createSession } from '../core/session.js';
-import { today } from '../core/time.js';
+import { today } from '../shared/time.js';
 import { createHttpServer } from '../server/http.js';
 import { createQueue } from '../server/queue.js';
 import { createService } from '../server/service.js';
@@ -57,6 +57,12 @@ test('draws a day overview, and marks half hours it could not read', async () =>
   assert.deepEqual(result.images.map(entry => entry.building), ['E2']);
   assert.equal(result.credits_minutes, 240);
   assert.equal(Buffer.from(result.images[0].image, 'base64').subarray(1, 4).toString(), 'PNG');
+});
+
+test('an overview of one building falls back to the first and still names them all', async () => {
+  const result = await call('overview', { date, only: 'nowhere' });
+  assert.deepEqual([result.buildings, result.images.map(entry => entry.building)], [['E2'], ['E2']]);
+  await assert.rejects(call('overview', { date, only: 5 }), { code: 'INVALID_BUILDING' });
 });
 
 test('asks RBS whether chosen half hours are allowed, sending what its own page sends', async () => {

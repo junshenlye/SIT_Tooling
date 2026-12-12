@@ -3,7 +3,8 @@ import { readSchedules, searchRooms } from './portal.js';
 import { describe, usable } from './rooms.js';
 import { readCredits } from './rules.js';
 import { toSlots } from './slots.js';
-import { clock, minutes, TIMEZONE } from './time.js';
+import { clock, minutes, TIMEZONE } from '../shared/time.js';
+import { level, shortNames } from '../shared/rooms.js';
 
 const CELL = {
   available: 'free', pending_approval: 'taken', pending_supporter: 'taken', confirmed: 'taken',
@@ -12,7 +13,13 @@ const CELL = {
 
 export async function readOverview(page, query) {
   const search = await searchRooms(page, query);
-  const rows = search.rooms.filter(usable);
+  let rows = search.rooms.filter(usable);
+  const buildings = [...new Set(rows.map(row => describe(row).building))].sort();
+  // Reading schedules is the slow part, so a caller showing one building at a time reads only that one.
+  if (query.only !== undefined) {
+    const building = buildings.includes(query.only) ? query.only : buildings[0];
+    rows = rows.filter(row => describe(row).building === building);
+  }
   const schedules = await readSchedules(page, rows, query);
   const starts = [];
   for (let time = minutes(query.from); time < minutes(query.to); time += 30) starts.push(clock(time));
@@ -27,24 +34,12 @@ export async function readOverview(page, query) {
     cells.includes('unknown') || search.truncated ? 'partial' : 'complete';
   // The allowance is yours, not the room's, so one room is enough to read it.
   const credits = rows.length ? await readCredits(page, rows[0], query) : undefined;
-  return { status, date: query.date, from: query.from, to: query.to, timezone: TIMEZONE, starts, rooms,
+  return { status, date: query.date, from: query.from, to: query.to, timezone: TIMEZONE, starts, rooms, buildings,
     ...(credits !== undefined && { credits_minutes: credits }),
     truncated: search.truncated, checked_at: new Date().toISOString() };
 }
 
 const escape = value => String(value).replace(/[&<>"]/g, character => `&#${character.charCodeAt(0)};`);
-
-// RBS names rooms building-level-unit-room: "E6-04-05-DR303" is room DR303 on level 4 of E6.
-export function level({ room }) {
-  const parts = room.split('-');
-  return parts.length < 4 ? undefined : parts[1].replace(/^0+(?=.)/, '');
-}
-
-// "L4 DR303" within a building's picture and buttons, unless two rooms would then look alike.
-export function shortNames(rooms) {
-  const short = room => level(room) ? `L${level(room)} ${room.room.split('-').at(-1)}` : room.room;
-  return rooms.map(room => rooms.filter(other => short(other) === short(room)).length > 1 ? room.room : short(room));
-}
 
 // One building per picture: large enough to read on a phone without zooming.
 export function overviewHtml({ date, status, starts, rooms, checked_at: checkedAt }, building) {

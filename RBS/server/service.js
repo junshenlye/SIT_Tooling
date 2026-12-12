@@ -1,5 +1,5 @@
 import { actions } from '../core/actions.js';
-import { RbsError } from '../core/config.js';
+import { RbsError } from '../shared/config.js';
 import { createQueue } from './queue.js';
 
 const PLAN_LIMIT = 10;
