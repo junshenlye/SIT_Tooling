@@ -59,6 +59,12 @@ test('draws a day overview, and marks half hours it could not read', async () =>
   assert.equal(Buffer.from(result.images[0].image, 'base64').subarray(1, 4).toString(), 'PNG');
 });
 
+test('an overview of one building falls back to the first and still names them all', async () => {
+  const result = await call('overview', { date, only: 'nowhere' });
+  assert.deepEqual([result.buildings, result.images.map(entry => entry.building)], [['E2'], ['E2']]);
+  await assert.rejects(call('overview', { date, only: 5 }), { code: 'INVALID_BUILDING' });
+});
+
 test('asks RBS whether chosen half hours are allowed, sending what its own page sends', async () => {
   const input = { room: 'E2-01-01-DRa', date, slots: ['14:30', '14:00'] };
   const allowed = await call('check', input);
