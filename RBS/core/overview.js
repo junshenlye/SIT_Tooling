@@ -3,7 +3,8 @@ import { readSchedules, searchRooms } from './portal.js';
 import { describe, usable } from './rooms.js';
 import { readCredits } from './rules.js';
 import { toSlots } from './slots.js';
-import { clock, minutes, TIMEZONE } from './time.js';
+import { clock, minutes, TIMEZONE } from '../shared/time.js';
+import { level, shortNames } from '../shared/rooms.js';
 
 const CELL = {
   available: 'free', pending_approval: 'taken', pending_supporter: 'taken', confirmed: 'taken',
@@ -33,18 +34,6 @@ export async function readOverview(page, query) {
 }
 
 const escape = value => String(value).replace(/[&<>"]/g, character => `&#${character.charCodeAt(0)};`);
-
-// RBS names rooms building-level-unit-room: "E6-04-05-DR303" is room DR303 on level 4 of E6.
-export function level({ room }) {
-  const parts = room.split('-');
-  return parts.length < 4 ? undefined : parts[1].replace(/^0+(?=.)/, '');
-}
-
-// "L4 DR303" within a building's picture and buttons, unless two rooms would then look alike.
-export function shortNames(rooms) {
-  const short = room => level(room) ? `L${level(room)} ${room.room.split('-').at(-1)}` : room.room;
-  return rooms.map(room => rooms.filter(other => short(other) === short(room)).length > 1 ? room.room : short(room));
-}
 
 // One building per picture: large enough to read on a phone without zooming.
 export function overviewHtml({ date, status, starts, rooms, checked_at: checkedAt }, building) {

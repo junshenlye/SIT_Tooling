@@ -152,9 +152,10 @@ Neither it nor `.env` is encrypted: anything running as that user can read them.
 
 ## Development
 
-    core/     sign-in, RBS reads, and the booking and cancelling steps. Only the server imports the browser parts.
+    core/     sign-in, RBS reads, and the booking and cancelling steps. Only the server imports it (and `rbs unlock`).
     server/   the one process that touches RBS: HTTP API, token, single queue
     client/   how every interface calls the server
+    shared/   what several layers use: settings, errors, dates, the booking habit rules, tokens
     cli/      deterministic command line
     mcp/      MCP server for agents
     telegram/ button-only bot

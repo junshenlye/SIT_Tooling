@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
-import { RbsError } from '../core/config.js';
+import { RbsError } from '../shared/config.js';
 
 const ROUTES = new Set(['health', 'status', 'login', 'logout', 'find', 'overview', 'check', 'book', 'cancel', 'schedule', 'bookings', 'plan']);
 const CHANGES = new Set(['book', 'cancel']); // These need the second token.

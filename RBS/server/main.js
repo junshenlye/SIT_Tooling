@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-import { bookToken } from '../client/book-token.js';
-import { ENV_FILE } from '../core/config.js';
-import { readEnvFile } from '../core/login.js';
+import { bookToken } from '../shared/book-token.js';
+import { ENV_FILE } from '../shared/config.js';
+import { readEnvFile } from '../shared/env.js';
 import { createSession } from '../core/session.js';
 import { createHttpServer } from './http.js';
 import { createService } from './service.js';

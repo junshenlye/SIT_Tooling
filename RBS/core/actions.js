@@ -2,11 +2,11 @@
 import { book, bookQuery } from './book.js';
 import { cancel } from './cancel.js';
 import { bookingStatus, listBookings } from './bookings.js';
-import { RbsError } from './config.js';
+import { RbsError } from '../shared/config.js';
 import { overview } from './overview.js';
 import { findQuery, findRooms, roomSchedule } from './rooms.js';
 import { checkSlots } from './rules.js';
-import { clock, currentHalfHour, minutes, today, validateWindow } from './time.js';
+import { clock, currentHalfHour, minutes, today, validateWindow } from '../shared/time.js';
 
 function roomCode(room) {
   if (typeof room !== 'string' || !/^[A-Z0-9][A-Z0-9-]{2,99}$/i.test(room)) {

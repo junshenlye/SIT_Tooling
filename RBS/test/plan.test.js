@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { RbsError } from '../core/config.js';
+import { RbsError } from '../shared/config.js';
 import { createPlanner } from '../mcp/plan.js';
 
 const item = (date, from, to, rooms = ['E6-04-05-DR303']) =>

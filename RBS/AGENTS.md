@@ -15,7 +15,8 @@ Using the tools:
 
 Changing the code:
 - RBS is single-threaded: all access goes through `server/service.js` and its queue.
-- Interfaces use `client/` only. They never import the session or portal.
+- Interfaces reach RBS through `client/` only and never import `core/` (`rbs unlock` is the one exception).
+  Code that several layers need goes in `shared/`. `test/layers.test.js` enforces this.
 - New RBS requests go through the allowlist in `core/portal.js`. A task may be repeated after re-login, so
   it must be safe to run twice.
 - `core/book.js` and `core/cancel.js` change RBS. Each sends its change once at most and never retries it.

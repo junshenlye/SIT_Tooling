@@ -4,7 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { connect } from '../client/index.js';
-import { RbsError } from '../core/config.js';
+import { RbsError } from '../shared/config.js';
 import { createPlanner, MAX_ITEMS } from './plan.js';
 
 const server = new McpServer({ name: 'sit-rbs', version: '1.0.0' });

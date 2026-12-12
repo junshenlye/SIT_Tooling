@@ -1,6 +1,6 @@
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { BLOCK_FILE, BOOKING_PATH, BUNDLED_BROWSER, ORIGIN, RbsError, SESSION_FILE } from './config.js';
+import { BLOCK_FILE, BOOKING_PATH, BUNDLED_BROWSER, ORIGIN, RbsError, SESSION_FILE } from '../shared/config.js';
 import { autoSignIn, loadCredentials } from './login.js';
 
 const HOST = new URL(ORIGIN).hostname;

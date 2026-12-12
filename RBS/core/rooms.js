@@ -1,7 +1,7 @@
-import { RbsError } from './config.js';
+import { RbsError } from '../shared/config.js';
 import { readSchedules, searchRooms } from './portal.js';
 import { freeWindows, toSlots } from './slots.js';
-import { minutes, TIMEZONE, validateWindow } from './time.js';
+import { minutes, TIMEZONE, validateWindow } from '../shared/time.js';
 
 const text = value => String(value ?? '').trim();
 

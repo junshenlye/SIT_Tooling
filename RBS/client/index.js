@@ -1,9 +1,9 @@
 // The only way interfaces reach RBS: an HTTP call to the server.
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { ENV_FILE, RbsError } from '../core/config.js';
-import { bookToken as tokenForBooking } from './book-token.js';
-import { readEnvFile } from '../core/login.js';
+import { ENV_FILE, RbsError } from '../shared/config.js';
+import { bookToken as tokenForBooking } from '../shared/book-token.js';
+import { readEnvFile } from '../shared/env.js';
 
 const CLIENT_FILE = join(homedir(), '.config', 'sit-rbs', 'client.env');
 const LOCAL = new Set(['127.0.0.1', 'localhost', '[::1]']);

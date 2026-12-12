@@ -1,6 +1,6 @@
 // Requests sent from inside the signed-in RBS page. All are reads except BookingSaving and SaveToCancel.
-import { ORIGIN, RbsError } from './config.js';
-import { portalDate } from './time.js';
+import { ORIGIN, RbsError } from '../shared/config.js';
+import { portalDate } from '../shared/time.js';
 
 export const SEARCH_CAP = 60;
 

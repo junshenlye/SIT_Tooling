@@ -7,7 +7,7 @@ import { post, searchRooms } from '../core/portal.js';
 import { findQuery, findRooms, roomSchedule } from '../core/rooms.js';
 import { loadCookies, saveCookies } from '../core/session.js';
 import { freeWindows, toSlots } from '../core/slots.js';
-import { validateWindow } from '../core/time.js';
+import { validateWindow } from '../shared/time.js';
 
 const now = new Date('2026-12-04T04:00:00Z');
 const query = findQuery({ date: '2026-12-10', from: '14:00', to: '15:00' }, now);

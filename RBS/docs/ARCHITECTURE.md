@@ -31,6 +31,16 @@ flowchart TB
   S <-.-> CK
 ```
 
+## Code layers
+
+```mermaid
+flowchart LR
+  I[telegram, cli, mcp] --> C[client] -. HTTP .-> S[server] --> K[core] --> RBS[RBS]
+```
+
+Every layer may also use `shared/`. No other imports cross layers, except that `rbs unlock` clears the sign-in
+block in `core/` directly. `test/layers.test.js` checks this.
+
 ## One request
 
 ```mermaid

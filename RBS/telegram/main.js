@@ -3,8 +3,8 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { connect } from '../client/index.js';
-import { RbsError } from '../core/config.js';
-import { readEnvFile } from '../core/login.js';
+import { RbsError } from '../shared/config.js';
+import { readEnvFile } from '../shared/env.js';
 import { createBot } from './bot.js';
 
 try {

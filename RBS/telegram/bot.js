@@ -1,10 +1,10 @@
 // Buttons only, no AI: day -> picture of a building -> room -> tick half hours -> confirm -> book.
 // My bookings -> cancel. A button carries its step; only a final Book or Cancel button is forgotten on restart.
-import { ORIGIN, BOOKING_PATH, RbsError } from '../core/config.js';
+import { ORIGIN, BOOKING_PATH, RbsError } from '../shared/config.js';
 import { wasNotSent } from '../client/index.js';
-import { leavesLoneGap } from '../core/gap.js';
-import { level, shortNames } from '../core/overview.js';
-import { clock, minutes, TIMEZONE, today } from '../core/time.js';
+import { leavesLoneGap } from '../shared/gap.js';
+import { level, shortNames } from '../shared/rooms.js';
+import { clock, minutes, TIMEZONE, today } from '../shared/time.js';
 
 const FIRST = 7 * 60;
 const LAST = 22 * 60;

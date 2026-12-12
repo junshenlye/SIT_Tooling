@@ -1,26 +1,11 @@
 // Unattended sign-in with the credentials in .env.
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { parseEnv } from 'node:util';
-import { BLOCK_FILE, ENV_FILE, LOGIN_HOST, ORIGIN, RbsError } from './config.js';
+import { BLOCK_FILE, ENV_FILE, LOGIN_HOST, ORIGIN, RbsError } from '../shared/config.js';
+import { readEnvFile } from '../shared/env.js';
 
 const COOLDOWN = 15 * 60 * 1000;
-
-// Read straight from the file so the password never enters the environment Chrome inherits.
-export async function readEnvFile(file) {
-  let info;
-  try {
-    info = await stat(file);
-  } catch (error) {
-    if (error.code === 'ENOENT') return {};
-    throw new RbsError('BAD_ENV_FILE', `${file} could not be read.`);
-  }
-  if (process.platform !== 'win32' && info.mode & 0o077) {
-    throw new RbsError('BAD_ENV_FILE', `Other users can read ${file}. Run: chmod 600 "${file}"`);
-  }
-  return parseEnv(await readFile(file, 'utf8'));
-}
 
 export async function loadCredentials(file = ENV_FILE) {
   const { SIT_USERNAME: username, SIT_PASSWORD: password } = await readEnvFile(file);

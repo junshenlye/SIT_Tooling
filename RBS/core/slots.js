@@ -1,4 +1,4 @@
-import { clock, minutes } from './time.js';
+import { clock, minutes } from '../shared/time.js';
 
 const STATUS = {
   1: 'available', 2: 'pending_approval', 3: 'confirmed', 5: 'pending_supporter',

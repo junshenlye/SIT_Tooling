@@ -3,6 +3,7 @@ FROM mcr.microsoft.com/playwright:v1.65.0-noble
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
+COPY shared shared
 COPY core core
 COPY server server
 COPY client client

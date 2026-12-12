@@ -2,10 +2,11 @@
 // rule check -> confirmation step -> save. The ONLY code here that changes anything on RBS.
 // A save is sent at most once. "booked" is reported only once the booking is in the dashboard list.
 import { listBookings } from './bookings.js';
-import { RbsError } from './config.js';
+import { RbsError } from '../shared/config.js';
 import { post } from './portal.js';
 import { prepare } from './rules.js';
-import { clock, minutes, portalDate } from './time.js';
+import { clock, minutes, portalDate } from '../shared/time.js';
+import { dayKey, sameBooking } from '../shared/rows.js';
 
 // RBS asks for an extra "purpose category" for this one division, which is not supported here.
 const NEEDS_CATEGORY = '04076423-4397-4128-91B6-E276C0970CD6';
@@ -20,30 +21,6 @@ export function bookQuery({ attendees, purpose }, query) {
   const text = typeof purpose === 'string' ? purpose.trim() : '';
   if (text.length < 3 || text.length > 200) throw new RbsError('INVALID_PURPOSE', 'Give a purpose of 3 to 200 characters.');
   return { ...query, attendees, purpose: text };
-}
-
-const dayKey = value => {
-  const found = String(value).match(/(\d{1,2})[\s-]+([A-Za-z]{3})[A-Za-z]*[\s-]+(\d{4})/);
-  return found && `${Number(found[1])} ${found[2].toLowerCase()} ${found[3]}`;
-};
-const timesIn = value => [...String(value).matchAll(/(\d{1,2}):(\d{2})\s*([AP]M)?/gi)].map(([, hour, minute, half]) =>
-  clock((half ? Number(hour) % 12 + (/p/i.test(half) ? 12 : 0) : Number(hour)) * 60 + Number(minute)));
-
-// Does a dashboard row share any time with this day and window?
-export function overlaps(row, { date, from, to }) {
-  const when = `${row.date} ${row.time}`;
-  const times = timesIn(when);
-  return dayKey(when) === dayKey(portalDate(date)) && times[0] < to && from < times.at(-1) &&
-    !/cancel|reject/i.test(row.status ?? '');
-}
-
-// Does a dashboard row describe exactly this room, day and time?
-export function sameBooking(row, { room, date, from, to }) {
-  const when = `${row.date} ${row.time}`;
-  const times = timesIn(when);
-  return String(row.room).toUpperCase().includes(room.toUpperCase()) &&
-    dayKey(when) === dayKey(portalDate(date)) && times[0] === from && times.at(-1) === to &&
-    !/cancel|reject/i.test(row.status);
 }
 
 export async function book(page, query, attempt = {}) {
