@@ -2,6 +2,7 @@ import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { BLOCK_FILE, BOOKING_PATH, BUNDLED_BROWSER, ORIGIN, RbsError, SESSION_FILE } from '../shared/config.js';
 import { autoSignIn, loadCredentials } from './login.js';
+import { timed } from '../shared/timing.js';
 
 const HOST = new URL(ORIGIN).hostname;
 const MAX_AGE = 24 * 60 * 60 * 1000;
@@ -116,13 +117,13 @@ export function createSession({ launch = launchContext, prepare, credentials = l
 
   // Leaves the page on a verified, signed-in booking page, using the password only if needed.
   async function ready(allowLogin) {
-    const state = await start();
-    if (!await openBookingPage(state.page)) {
+    const state = await timed('start browser', start);
+    if (!await timed('open booking page', () => openBookingPage(state.page))) {
       if (!allowLogin) throw new RbsError('LOGIN_REQUIRED', 'You are not signed in to RBS.');
       await state.context.clearCookies();
       const secret = await credentials();
       if (!secret) throw new RbsError('NOT_CONFIGURED', 'Put SIT_USERNAME and SIT_PASSWORD in .env on the server.');
-      await autoSignIn(state.page, secret, openBookingPage, { file: blockFile });
+      await timed('sign in', () => autoSignIn(state.page, secret, openBookingPage, { file: blockFile }));
       state.signedInAt = Date.now();
     }
     await saveCookies(state.context, state.signedInAt, sessionFile);

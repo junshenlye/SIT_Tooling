@@ -5,6 +5,7 @@ import { readCredits } from './rules.js';
 import { toSlots } from './slots.js';
 import { clock, minutes, TIMEZONE } from '../shared/time.js';
 import { level, shortNames } from '../shared/rooms.js';
+import { timed } from '../shared/timing.js';
 
 const CELL = {
   available: 'free', pending_approval: 'taken', pending_supporter: 'taken', confirmed: 'taken',
@@ -90,6 +91,10 @@ export function overviewHtml({ date, status, starts, rooms, checked_at: checkedA
 export async function overview(page, query) {
   const result = await readOverview(page, query);
   if (result.status === 'unverified') return { ...result, rooms: [], images: [] };
+  return timed('draw pictures', () => draw(page, result));
+}
+
+async function draw(page, result) {
   const sheet = await page.context().newPage();
   try {
     await sheet.setViewportSize({ width: 1000, height: 200 }); // The picture grows to fit the table.

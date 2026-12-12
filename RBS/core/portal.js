@@ -1,6 +1,7 @@
 // Requests sent from inside the signed-in RBS page. All are reads except BookingSaving and SaveToCancel.
 import { ORIGIN, RbsError } from '../shared/config.js';
 import { portalDate } from '../shared/time.js';
+import { timed } from '../shared/timing.js';
 
 export const SEARCH_CAP = 60;
 
@@ -24,7 +25,7 @@ const READ_PATHS = new Set([
 
 export async function post(page, path, data = {}, { text = false, keep } = {}) {
   if (!READ_PATHS.has(path)) throw new RbsError('BLOCKED_REQUEST', 'Only known requests are allowed.');
-  const reply = await page.evaluate(async ({ path, data, origin, keep }) => {
+  const reply = await timed(path, () => page.evaluate(async ({ path, data, origin, keep }) => {
     const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value;
     if (location.origin !== origin || !token) return { error: 'LOGIN_REQUIRED' };
     const body = new URLSearchParams({ __RequestVerificationToken: token });
@@ -51,7 +52,7 @@ export async function post(page, path, data = {}, { text = false, keep } = {}) {
     } catch {
       return { error: 'PORTAL_UNAVAILABLE' };
     }
-  }, { path, data, origin: ORIGIN, keep });
+  }, { path, data, origin: ORIGIN, keep }));
 
   if (reply.error === 'LOGIN_REQUIRED') throw new RbsError('LOGIN_REQUIRED', 'The RBS session has expired.');
   if (reply.error) throw new RbsError(reply.error, 'RBS did not answer the request. Try again shortly.');

@@ -164,5 +164,7 @@ Neither it nor `.env` is encrypted: anything running as that user can read them.
     docs/     user flows and architecture
     deploy/   Docker setup for a homelab
 
+To see where a request spends its time, start the server with `RBS_TIMING=1 npm start`.
+
 `npm test` runs everything against a fake SIT; it needs Google Chrome. See [AGENTS.md](AGENTS.md) before changing
 anything that books or cancels.
