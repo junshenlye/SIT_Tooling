@@ -43,6 +43,7 @@ export async function readOverview(page, query) {
 const escape = value => String(value).replace(/[&<>"]/g, character => `&#${character.charCodeAt(0)};`);
 
 // One building per picture: large enough to read on a phone without zooming.
+// Without a building, every one is drawn in one tall picture, a section each.
 export function overviewHtml({ date, status, starts, rooms, checked_at: checkedAt }, building) {
   const time = new Intl.DateTimeFormat('en-GB', { timeZone: TIMEZONE, hour: '2-digit', minute: '2-digit' })
     .format(new Date(checkedAt));
@@ -55,18 +56,24 @@ export function overviewHtml({ date, status, starts, rooms, checked_at: checkedA
     const span = start.endsWith(':00') && index + 1 < starts.length ? 2 : 1;
     return `<th colspan="${span}">${start.endsWith(':00') ? start.slice(0, 2) : ''}</th>`;
   }).join('');
-  const shown = rooms.filter(room => room.building === building);
-  const names = shortNames(shown);
-  // A space between levels.
-  const body = shown.map((room, index) =>
-    `<tr${index && level(shown[index - 1]) !== level(room) ? ' class="level"' : ''}>` +
-    `<td class="name">${escape(names[index])}</td>` +
-    room.cells.map((cell, i) => `<td${hour(starts[i])}><b class="${cell}">${cell === 'unknown' ? '?' : ''}</b></td>`)
-      .join('') + '</tr>').join('');
+  const table = name => {
+    const shown = rooms.filter(room => room.building === name);
+    const names = shortNames(shown);
+    // A space between levels.
+    const body = shown.map((room, index) =>
+      `<tr${index && level(shown[index - 1]) !== level(room) ? ' class="level"' : ''}>` +
+      `<td class="name">${escape(names[index])}</td>` +
+      room.cells.map((cell, i) => `<td${hour(starts[i])}><b class="${cell}">${cell === 'unknown' ? '?' : ''}</b></td>`)
+        .join('') + '</tr>').join('');
+    return `<table><colgroup><col class="name">${'<col>'.repeat(starts.length)}</colgroup>
+  <tr><th></th>${head}</tr>${body}</table>`;
+  };
+  const sections = building ? table(building) : [...new Set(rooms.map(room => room.building))]
+    .map(name => `<h2>${escape(name)}</h2>${table(name)}`).join('');
   return `<!doctype html><meta charset="utf-8"><style>
     body { margin: 0; padding: 28px; width: 944px; font: 24px/1 -apple-system, Arial, sans-serif;
       background: #fff; color: #16181d; }
-    h1 { font-size: 40px; margin: 0 0 14px; } p { margin: 0 0 22px; color: #6b7280; }
+    h1 { font-size: 40px; margin: 0 0 14px; } h2 { font-size: 30px; margin: 30px 0 10px; } p { margin: 0 0 22px; color: #6b7280; }
     table { width: 100%; table-layout: fixed; border-collapse: collapse; }
     col.name { width: 170px; } th { font-size: 20px; font-weight: 500; text-align: left; color: #6b7280;
       padding: 0 0 8px 3px; }
@@ -79,11 +86,10 @@ export function overviewHtml({ date, status, starts, rooms, checked_at: checkedA
     i { display: inline-block; width: 20px; height: 20px; border-radius: 4px; margin: 0 8px 0 22px;
       vertical-align: -3px; }
   </style>
-  <h1>${escape(building)} · ${day}</h1>
+  <h1>${escape(building ?? 'All buildings')} · ${day}</h1>
   <p>Read ${time}<i class="free"></i>free<i class="taken"></i>booked<i class="closed"></i>closed` +
     `${status === 'complete' ? '' : '<i class="unknown"></i>not read (incomplete)'}</p>
-  <table><colgroup><col class="name">${'<col>'.repeat(starts.length)}</colgroup>
-  <tr><th></th>${head}</tr>${body}</table>`;
+  ${sections}`;
 }
 
 // Draws in a second tab, which is closed again. The signed-in tab is left alone.
@@ -91,20 +97,22 @@ export function overviewHtml({ date, status, starts, rooms, checked_at: checkedA
 export async function overview(page, query) {
   const result = await readOverview(page, query);
   if (result.status === 'unverified') return { ...result, rooms: [], images: [] };
-  return timed('draw pictures', () => draw(page, result));
+  return timed('draw pictures', () => draw(page, result, query.big));
 }
 
-async function draw(page, result) {
+async function draw(page, result, big) {
   const sheet = await page.context().newPage();
   try {
     await sheet.setViewportSize({ width: 1000, height: 200 }); // The picture grows to fit the table.
+    const picture = async building => {
+      await sheet.setContent(overviewHtml(result, building), { timeout: 10_000 });
+      return (await sheet.screenshot({ fullPage: true, timeout: 15_000 })).toString('base64');
+    };
     const images = [];
     for (const building of new Set(result.rooms.map(room => room.building))) {
-      await sheet.setContent(overviewHtml(result, building), { timeout: 10_000 });
-      const png = await sheet.screenshot({ fullPage: true, timeout: 15_000 });
-      images.push({ building, image: png.toString('base64') });
+      images.push({ building, image: await picture(building) });
     }
-    return { ...result, images };
+    return { ...result, images, ...(big && { big: await picture() }) };
   } finally {
     await sheet.close().catch(() => {});
   }

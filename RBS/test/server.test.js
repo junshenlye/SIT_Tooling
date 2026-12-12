@@ -328,3 +328,8 @@ test('reads close together share one page load, and an expired one is still noti
   assert.equal((await call('overview', { date, only: '' })).rooms.length, 2);
   assert.equal(sit.state.passwords, passwords + 1);
 });
+
+test('a big overview adds one picture of every building', async () => {
+  const result = await call('overview', { date, big: true });
+  assert.equal(Buffer.from(result.big, 'base64').subarray(1, 4).toString(), 'PNG');
+});

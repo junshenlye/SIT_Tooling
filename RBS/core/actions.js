@@ -21,11 +21,12 @@ export const actions = {
     return { query, task: page => findRooms(page, query) };
   },
   // `only` names the one building to read ('' for the first). Without it, every building is read.
-  overview({ date, from = '07:00', to = '22:00', buildings, only }) {
+  // `big` also draws every building read into one picture.
+  overview({ date, from = '07:00', to = '22:00', buildings, only, big }) {
     if (only !== undefined && (typeof only !== 'string' || only.length > 40)) {
       throw new RbsError('INVALID_BUILDING', 'Give one building name.');
     }
-    const query = { ...findQuery({ date, from, to, duration: 30, buildings }), only };
+    const query = { ...findQuery({ date, from, to, duration: 30, buildings }), only, big: big === true };
     return { query, task: page => overview(page, query) };
   },
   schedule({ room, date, from, to }) {

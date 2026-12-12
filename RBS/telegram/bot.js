@@ -87,6 +87,8 @@ function freeRanges(starts) {
   return ranges.map(range => range.join('–')).join(', ');
 }
 
+const EVERY = '*'; // In place of a building name: all of them, which takes about twice as long.
+
 export function createBot({ telegram, rbs, userId, now = () => new Date(), report = () => {} }) {
   const readings = new Map(); // "date|building" -> { result, at }
   let lastBuilding = ''; // The day picture opens on the building looked at last.
@@ -114,8 +116,8 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
   async function read(date, building) {
     const cached = fresh(date, building);
     if (cached) return cached;
-    const result = await rbs('overview',
-      { date, from: clock(firstTime(date)), to: clock(LAST), only: building });
+    const result = await rbs('overview', { date, from: clock(firstTime(date)), to: clock(LAST),
+      ...(building === EVERY ? { big: true } : { only: building }) });
     if (result.status !== 'unverified') {
       const entry = { result, at: now() };
       readings.set(`${date}|${building}`, entry);
@@ -165,7 +167,33 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     return {
       photo: Buffer.from(result.images[pictured.indexOf(building)].image, 'base64'),
       text: lines.join('\n'),
-      rows: [...tabs, ...spread(rooms, 3), [daysButton, button('Refresh', `u|${date}|${building}`), rbsLink]],
+      rows: [...tabs, ...spread(rooms, 3),
+        ...(buildings.length > 1 ? [[button('🗺 All buildings', `a|${date}`)]] : []),
+        [daysButton, button('Refresh', `u|${date}|${building}`), rbsLink]],
+    };
+  }
+
+  // Every building in one picture, to compare them. The tabs then open a building to pick a room.
+  async function whole(date) {
+    if (firstTime(date) >= LAST) return { text: 'Too late for today.', rows: [[daysButton]] };
+    const result = await read(date, EVERY);
+    if (!result.big) {
+      return { text: `${dayLabel(date)}\nCould not check any room. This does NOT mean they are all booked.`,
+        rows: [[rbsLink], [daysButton]] };
+    }
+    const names = result.images.map(image => image.building);
+    const counts = names.map(name => {
+      const rooms = result.rooms.filter(room => room.building === name);
+      return `${name} ${rooms.filter(room => freeStarts(result, room).length).length}/${rooms.length}`;
+    });
+    const lines = [`${dayLabel(date)} · rooms with free time: ${counts.join(', ')}`];
+    if (result.status === 'partial') lines.push('Incomplete: some rooms or times could not be read.');
+    lines.push(allowance(result));
+    return {
+      photo: Buffer.from(result.big, 'base64'),
+      text: lines.join('\n'),
+      rows: [...spread(names.map(name => button(name, `d|${date}|${name}`)), 5),
+        [daysButton, button('Refresh', `u|${date}|${EVERY}`), rbsLink]],
     };
   }
 
@@ -351,8 +379,9 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     if (kind === 'my') return [true, bookings];
     if (kind === 'u') {
       forget(date);
-      return [true, () => day(date, ...args)];
+      return [true, () => args[0] === EVERY ? whole(date) : day(date, ...args)];
     }
+    if (kind === 'a' && date) return [!fresh(date, EVERY), () => whole(date)];
     if (kind === 'k') return [false, () => askCancel(date)];
     if (kind === 'z') return [true, () => cancelBooking(date)];
     const build = { d: day, r: room, c: confirm, p: review, b: reserve }[kind];
@@ -425,6 +454,7 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     };
     try {
       const waiting = booking ? `${parts[0] === 'z' ? 'Cancelling' : 'Booking'}, please wait. Do not tap again...` :
+        /^[au]\|[^|]*(\|\*)?$/.test(data) ? 'Reading every building, about 20 seconds...' :
         'Checking RBS, a few seconds...';
       if (slow) await show({ text: waiting, rows: [] });
       const screen = await build();

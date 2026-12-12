@@ -8,6 +8,7 @@ One rule: quick things are buttons, complex things go to the agent.
 | --- | ---: | --- |
 | Check a time | 3 + one per half hour | day -> room -> tick half hours -> `Confirm` |
 | Another building | +1 | tap its tab |
+| Compare every room | +1 | `All buildings` (one tall picture, about 20 seconds) |
 | My bookings | 1 | `My bookings` |
 | Cancel one | 3 | `My bookings` -> `Cancel ...` -> `Yes, cancel it` |
 

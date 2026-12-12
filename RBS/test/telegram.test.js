@@ -322,6 +322,16 @@ test('reads one building at a time and reopens on the one looked at last', async
   assert.deepEqual(bot.calls.map(([, body]) => body.only), ['', 'E6']);
 });
 
+test('All buildings shows one big picture, and its tabs then need no new reading', async () => {
+  const bot = setup(async (route, body) => ({ ...reading(body.date), buildings: ['E2', 'E6'], big: 'QUxM' }));
+  await bot.tap('a|2026-12-06');
+  const picture = bot.sent.findLast(entry => entry.method === 'sendPhoto');
+  assert.equal(picture.photo.toString(), 'ALL');
+  assert.match(picture.caption, /E2 0\/1, E6 1\/1/);
+  await bot.tap('d|2026-12-06|E6', [{}]);
+  assert.deepEqual(bot.calls.map(([, body]) => [body.big, body.only]), [[true, undefined]]);
+});
+
 test('the bot drives a real server and browser against the fake SIT', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'sit-bot-'));
   const sit = fakeSit();
