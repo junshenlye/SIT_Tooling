@@ -1,0 +1,167 @@
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import {
+  BLOCK_FILE, ENV_FILE, HOME_PATH, LOGIN_HOST, ORIGIN, SESSION_FILE, SNAPSHOT_DIR, SSO_PATH, XsiteError,
+} from './config.js';
+import { loadCredentials, onHome, signIn } from './login.js';
+import { apiRoot, collect, content, pageGet } from './collect.js';
+import { pageFile, saveFiles } from './download.js';
+import { readForums, writeForums } from './forums.js';
+import { isCurrent, readModules } from './modules.js';
+import { folderFor, writeSnapshot } from './snapshot.js';
+
+// xSiTe's own cookies, and the SIT sign-in cookies that may renew them without a code.
+const HOSTS = [new URL(ORIGIN).hostname, LOGIN_HOST];
+
+export async function launchBrowser({ headless = true } = {}) {
+  const { chromium } = await import('playwright-core');
+  try {
+    return await chromium.launchPersistentContext('', {
+      channel: 'chrome', headless, chromiumSandbox: true, timeout: 20_000,
+    });
+  } catch {
+    throw new XsiteError('BROWSER_FAILED', 'Could not start the browser. Check that Chrome is installed.');
+  }
+}
+
+// The file is not encrypted: anything running as this user can read it and act as you.
+async function save(context, times, file) {
+  const cookies = (await context.cookies()).filter(cookie => HOSTS.includes(cookie.domain.replace(/^\./, '')));
+  await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+  // Written aside and renamed, so a `watch` running at the same time never reads half a file.
+  const draft = `${file}.${process.pid}`;
+  await writeFile(draft, JSON.stringify({ ...times, cookies }), { mode: 0o600 });
+  await rename(draft, file);
+}
+
+async function load(file) {
+  try {
+    return JSON.parse(await readFile(file, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+async function open(page, path) {
+  const visit = () => page.goto(ORIGIN + path, { waitUntil: 'load', timeout: 20_000 });
+  let response;
+  try {
+    // Connections to xSiTe sometimes drop once, and loading a page again changes nothing.
+    response = await visit().catch(visit);
+  } catch {
+    throw new XsiteError('PORTAL_UNAVAILABLE', 'Could not reach xSiTe. Check your connection.');
+  }
+  if (response?.status() >= 500 || response?.status() === 429) {
+    throw new XsiteError('PORTAL_UNAVAILABLE', `SIT returned HTTP ${response.status()}.`);
+  }
+}
+
+// Whether xSiTe's data interface answers this session, which later features would rely on.
+const dataAnswers = page => page.evaluate(async () =>
+  (await fetch('/d2l/api/lp/1.45/users/whoami')).status === 200).catch(() => false);
+
+export async function login({ show = false, askCode, say, launch = launchBrowser,
+  envFile = ENV_FILE, sessionFile = SESSION_FILE, blockFile = BLOCK_FILE, ...limits } = {}) {
+  const credentials = await loadCredentials(envFile);
+  if (!credentials) throw new XsiteError('NOT_CONFIGURED', `Put SIT_USERNAME and SIT_PASSWORD in ${envFile}`);
+  const context = await launch({ headless: !show });
+  try {
+    const page = await context.newPage();
+    await signIn(page, credentials, {
+      askCode: show ? undefined : askCode, say, file: blockFile,
+      ...(show && { stepTimeout: 300_000 }), ...limits,
+    });
+    await save(context, { signedInAt: Date.now() }, sessionFile);
+    return { data: await dataAnswers(page) };
+  } finally {
+    await context.close().catch(() => {});
+  }
+}
+
+// Runs a task on a signed-in xSiTe page. Never sends the password: 'renewed' means the SIT sign-in
+// cookie let us back in without it, and 'expired' means only `login` can.
+export async function withSession(task, { launch = launchBrowser, sessionFile = SESSION_FILE, renewMs = 15_000 } = {}) {
+  const saved = await load(sessionFile);
+  if (!saved?.cookies?.length) return { state: 'none' };
+  const { cookies, ...times } = saved;
+  const context = await launch();
+  try {
+    await context.addCookies(cookies);
+    const page = await context.newPage();
+    let state = 'active';
+    await open(page, HOME_PATH);
+    if (!onHome(page)) {
+      await open(page, SSO_PATH);
+      await page.waitForURL(url => url.origin === ORIGIN && url.pathname.startsWith(HOME_PATH),
+        { timeout: renewMs }).catch(() => {});
+      if (!onHome(page)) return { state: 'expired', ...times };
+      state = 'renewed';
+      times.renewedAt = Date.now();
+    }
+    await save(context, times, sessionFile);
+    return { state, ...times, ...await task(page) };
+  } finally {
+    await context.close().catch(() => {});
+  }
+}
+
+export const check = options => withSession(async page => ({ data: await dataAnswers(page) }), options);
+
+async function signedInOnly(task, options) {
+  const result = await withSession(async page => ({ found: await task(page) }), options);
+  if (!result.found) throw new XsiteError('LOGIN_REQUIRED', 'Not signed in to xSiTe. Run: xsite login');
+  return result.found;
+}
+
+export const modules = options => signedInOnly(readModules, options);
+
+export async function snapshot({ snapshotDir = SNAPSHOT_DIR, progress, ...options } = {}) {
+  const found = await signedInOnly(async page =>
+    collect(pageGet(page), (await readModules(page)).filter(module => isCurrent(module)), progress), options);
+  return { ...await writeSnapshot(snapshotDir, found), folder: snapshotDir };
+}
+
+// Files of the current modules whose name or code contains `match`, into each module's files/ folder.
+export async function download({ match = '', say = () => {}, snapshotDir = SNAPSHOT_DIR, ...options } = {}) {
+  return signedInOnly(async page => {
+    const wantedText = match.toLowerCase();
+    const chosen = (await readModules(page)).filter(module => isCurrent(module) &&
+      `${module.name} ${module.code}`.toLowerCase().includes(wantedText));
+    const get = pageGet(page);
+    const file = pageFile(page);
+    const root = await apiRoot(get);
+    const done = [];
+    for (const module of chosen) {
+      const listed = await content(get, `${root}/${module.id}`);
+      if (listed.state !== 'ok') {
+        done.push({ name: module.name, state: listed.state });
+        continue;
+      }
+      say(`${module.name}:`);
+      const folder = join(await folderFor(snapshotDir, module), 'files');
+      done.push({ name: module.name, state: 'ok', ...await saveFiles(folder, listed.items,
+        item => file(`${root}/${module.id}/content/topics/${item.id}/file`), name => say(`  ${name}`)) });
+    }
+    return done;
+  }, options);
+}
+
+// Every post of one current module's forums, saved into its folder.
+export async function forums({ match, progress, snapshotDir = SNAPSHOT_DIR, ...options }) {
+  return signedInOnly(async page => {
+    const current = (await readModules(page)).filter(module => isCurrent(module));
+    const found = current.filter(module =>
+      `${module.name} ${module.code}`.toLowerCase().includes(match.toLowerCase()));
+    if (found.length !== 1) {
+      throw new XsiteError(found.length ? 'SEVERAL_MODULES' : 'NO_SUCH_MODULE',
+        `${found.length ? 'Several modules match' : 'No module matches'}. Use one of: ` +
+        (found.length ? found : current).map(module => module.name).join(', '));
+    }
+    const get = pageGet(page);
+    const read = await readForums(get, await apiRoot(get), found[0].id, progress);
+    const folder = await folderFor(snapshotDir, found[0]);
+    return { ...await writeForums(folder, found[0].name, read), folder };
+  }, options);
+}
+
+export const signOut = ({ sessionFile = SESSION_FILE } = {}) => rm(sessionFile, { force: true });

@@ -12,10 +12,10 @@ Self-hosted tools that cut the clicking out of everyday systems at the Singapore
 | Folder | System | What you get | State |
 | --- | --- | --- | --- |
 | [**RBS**](RBS/) | Resource Booking System, discussion rooms | Find, book and cancel from Telegram or an AI agent | In daily use on a laptop |
-| [xsite](xsite/) | xSiTe | | Not started |
+| [**xsite**](xsite/) | xSiTe, the learning site | Grades, deadlines, announcements, forums and files, from the command line or an AI agent | New, read-only |
 | [IN4SIT](IN4SIT/) | IN4SIT | | Not started |
 
-**Start here: [RBS/README.md](RBS/README.md)**
+**Start here: [RBS/README.md](RBS/README.md) or [xsite/README.md](xsite/README.md)**
 
 ## Principles
 
@@ -31,7 +31,7 @@ One folder per system, and it owns everything for that system: code, tests, docs
 Systems do not import from each other. Only repository-wide rules live at the root.
 
     RBS/        discussion room booking
-    xsite/      not started
+    xsite/      xSiTe snapshot, downloads and forums
     IN4SIT/     not started
     AGENTS.md   rules for AI agents (and people) changing this repository
 
