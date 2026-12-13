@@ -6,7 +6,7 @@ One rule: quick things are buttons, complex things go to the agent.
 
 | Goal | Taps | Path |
 | --- | ---: | --- |
-| Check a time | 3 + one per half hour | day -> room -> tick half hours -> `Confirm` |
+| Check a time | 4 + one per half hour | day -> building -> room -> tick half hours -> `Confirm` |
 | Another building | +1 | tap its tab |
 | My bookings | 1 | `My bookings` |
 | Cancel one | 3 | `My bookings` -> `Cancel ...` -> `Yes, cancel it` |
@@ -15,8 +15,8 @@ Commands: `/day` and `/bookings`. Anything else shows the day picker. No step ne
 
 - One picture per building, one row per room, one cell per half hour from 07:00 to 22:00. Green is free,
   red is booked, grey is closed, yellow could not be read.
-- Only the building on screen is read from RBS, so the first picture does not wait for all of them. It opens
-  on the building you looked at last; another tab reads that one.
+- A day opens on one tall picture of every building, about 20 seconds to read. Picking a building then uses
+  the same reading. After 2 minutes, only the building you pick is read again.
 - Half hours work as on RBS: the whole day on one screen, tap to tick, tap again to untick. `✖` is booked
   and `–` is closed; neither can be ticked.
 - Rooms are labelled with their level, taken from the RBS code (`E6-04-05-DR303` is `L4 DR303`).

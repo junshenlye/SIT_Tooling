@@ -1,8 +1,102 @@
 # xSiTe
 
-State: not started. Everything for xSiTe goes in this folder.
+State: sign-in, the module list, a snapshot and file downloads, forums and an MCP server. No Telegram yet.
 
-1. What takes you time today, and how many minutes per week?
-2. Which pages hold the answer? Read-only first.
-3. Choose a layout once the answers are known. [RBS](../RBS/) is an example, not a requirement.
-4. Done when a live result matches the website.
+Planned: a read-only snapshot (module content, announcements, forums, files, what changed since last time),
+read through MCP or Telegram.
+
+## Sign in
+
+You need Node.js 22+, Google Chrome and your SIT account.
+
+    cd xsite
+    npm install
+    cp .env.example .env && chmod 600 .env   # then put your username and password in it
+    node cli/xsite.js login
+
+If SIT asks for a code after the password, type it when prompted; it does not always. If sign-in stops at a step the tool does
+not know, `login --show` opens a browser window where you finish it yourself.
+
+## Modules
+
+    node cli/xsite.js modules           # current modules
+    node cli/xsite.js modules --all     # including past and closed ones
+    node cli/xsite.js modules --json    # plain data, for a model to reformat
+
+"Current" means open to you and inside its start and end dates, if it has any. The list comes from xSiTe's
+data interface and is all pages or an error.
+
+## Snapshot
+
+    node cli/xsite.js snapshot
+
+Writes `snapshot/` (ignored by git): `overview.md` with what is coming up, what changed and what could not be
+read, unread forum counts, and per current module a `summary.md` and a `data.json` for a model. It holds grades, assignments and
+your submissions, quizzes, due items, announcements and the list of content. No files are downloaded and no
+forum posts are read; see Forums for that. These are your marks: sharing a summary with a model sends it to that model.
+
+## Forums
+
+    node cli/xsite.js forums INF1001                 # read a module's forums, list its threads
+    node cli/xsite.js forums INF1001 --thread 1234   # one thread with its replies, from that reading
+
+Threads with posts that are new since your last reading come first; "unread" is xSiTe's own count, which
+reading here does not change. The module's folder gets `forums.md` with every post. Posts carry your
+classmates' names, so sharing them with a model sends those names to it. The snapshot's overview shows unread
+counts per module without reading any posts.
+
+## Download files
+
+    node cli/xsite.js download networks   # modules whose name or code contains "networks"
+    node cli/xsite.js download            # every current module
+
+Saves content files into each module's `snapshot/<module>/files/`: documents, slides, web pages and code, not
+video or audio, nothing over 100 MB, and not links, SCORM lessons or `ContentService` items. Files already saved
+are skipped. A changed file is saved as a new copy, so your own notes are never overwritten. These files come
+from other people: open them as you would any download.
+
+## Use it from a model (MCP)
+
+    claude mcp add sit-xsite -- node /absolute/path/to/SIT_Tooling/xsite/mcp/server.js
+
+Then ask in plain words: *"What's due this week?"*, *"Get the INF1001 lab files and summarise the latest one."*
+
+| Tool | Does | Contacts xSiTe |
+| --- | --- | :---: |
+| `xsite_overview`, `xsite_module` | Read the last snapshot | no |
+| `xsite_refresh` | Take a new snapshot | yes |
+| `xsite_download` | Save one module's new files | yes |
+| `xsite_forums` | Read one module's forums, list threads | yes |
+| `xsite_thread` | One thread with its replies | no |
+| `xsite_status` | Is the sign-in still good? | yes |
+
+It cannot sign in: when the session expires, run `node cli/xsite.js login` yourself. It runs on your computer,
+so from a phone you need a way into a session there, such as Claude Code Remote Control. What the model reads,
+including your marks, is sent to that model.
+
+## What xSiTe hands over
+
+    node scripts/survey.js   # read-only; prints counts and field names, never your marks or anyone's text
+
+On 13 Dec 2026 announcements, grades, assignments and own submissions, quizzes, calendar, forums and posts,
+due items, unread counts, the content outline and content files all answered. Final grades returned 404.
+
+## How long does a sign-in last?
+
+Not measured yet. It decides how useful this can be away from the computer.
+
+    node cli/xsite.js status     # one check
+    node cli/xsite.js watch 30   # check every 30 minutes until it expires
+
+A check counts as activity, so `watch` measures a session that is kept busy. To measure an idle one, run
+`status` once after leaving it alone. `status` says "without the password" when the xSiTe session had ended but
+SIT's own sign-in let it back in.
+
+## What is stored
+
+- `.env`: your username and password. The password is typed only on `fs.singaporetech.edu.sg`.
+- `~/.local/share/sit-xsite/session.json`: xSiTe and SIT sign-in cookies, readable only by you but not
+  encrypted. Anyone who copies it may get into your SIT account without a password or code until it expires.
+  `logout` deletes the file; it does not end the session at SIT.
+- A rejected password blocks further attempts until `unlock`. RBS uses the same account and keeps its own
+  block, so after changing your password update both `.env` files.

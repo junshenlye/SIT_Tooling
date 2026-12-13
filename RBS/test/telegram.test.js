@@ -21,7 +21,7 @@ const room = (name, cell) => ({ room: name, building: name.split('-')[0], capaci
 const reading = date => ({ status: 'complete', date, starts, checked_at: '2026-12-05T06:05:00Z',
   rooms: [room('E2-03-07-DR209', () => 'taken'),
     room('E6-04-05-DR303', start => start === '15:00' || start === '15:30' ? 'taken' : 'free')],
-  images: [{ building: 'E2', image: 'ZTI=' }, { building: 'E6', image: 'ZTY=' }] });
+  images: [{ building: 'E2', image: 'ZTI=' }, { building: 'E6', image: 'ZTY=' }], big: 'QUxM' });
 const overviews = async (route, body) => reading(body.date);
 
 function setup(rbs = overviews) {
@@ -70,15 +70,17 @@ test('ticking half hours then Confirm asks RBS, and books nothing', async () => 
   const bot = setup(async (route, body) => route === 'check' ?
     { verdict: 'ok', credits_minutes: 240 } : reading(body.date));
   const press = async (label, photo) => {
-    const choice = bot.buttons().find(entry => entry.text === label);
+    const buttons = bot.sent.findLast(entry => entry.reply_markup).reply_markup.inline_keyboard.flat();
+    const choice = buttons.find(entry => entry.text === label);
     assert.ok(choice, `no button "${label}"`);
-    assert.ok(bot.buttons().every(entry => Buffer.byteLength(entry.callback_data ?? '') <= 64));
+    assert.ok(buttons.every(entry => Buffer.byteLength(entry.callback_data ?? '') <= 64));
     await bot.tap(choice.callback_data, photo);
   };
   await bot.say('/day');
   await press('Sun 6 Dec');
+  await press('E6', [{}]);
   const picture = bot.sent.findLast(entry => entry.method === 'sendPhoto');
-  // The first building with free time is shown; only its free rooms get buttons.
+  // Only the free rooms of the picked building get buttons.
   assert.equal(picture.photo.toString(), 'e6');
   assert.match(picture.caption, /E6: 1 of 1 rooms/);
   const rooms = picture.reply_markup.inline_keyboard.flat();
@@ -306,20 +308,14 @@ test('a choice that strands a lone half hour cannot be confirmed', async () => {
   assert.ok(bot.buttons().some(entry => entry.text === 'Confirm 1 h'));
 });
 
-test('reads one building at a time and reopens on the one looked at last', async () => {
-  const bot = setup(async (route, body) => {
-    const whole = reading(body.date);
-    const building = body.only || 'E2';
-    return { ...whole, buildings: ['E2', 'E6'], rooms: whole.rooms.filter(r => r.building === building),
-      images: whole.images.filter(image => image.building === building) };
-  });
+test('a day opens on every building, and picking one needs no new reading', async () => {
+  const bot = setup(async (route, body) => ({ ...reading(body.date), buildings: ['E2', 'E6'] }));
   await bot.tap('d|2026-12-06');
-  const first = bot.sent.findLast(entry => entry.method === 'sendPhoto');
-  assert.ok(first.reply_markup.inline_keyboard.flat().some(entry => entry.text === 'E6'), 'the other building has a tab');
+  const picture = bot.sent.findLast(entry => entry.method === 'sendPhoto');
+  assert.equal(picture.photo.toString(), 'ALL');
+  assert.match(picture.caption, /E2 0\/1, E6 1\/1\nPick a building\./);
   await bot.tap('d|2026-12-06|E6', [{}]);
-  await bot.tap('r|2026-12-06|E6-04-05-DR303', [{}]);
-  await bot.tap('d|2026-12-06');
-  assert.deepEqual(bot.calls.map(([, body]) => body.only), ['', 'E6']);
+  assert.deepEqual(bot.calls.map(([, body]) => [body.big, body.only]), [[true, undefined]]);
 });
 
 test('the bot drives a real server and browser against the fake SIT', async t => {
@@ -335,6 +331,7 @@ test('the bot drives a real server and browser against the fake SIT', async t =>
   const bot = setup(createClient({ url: `http://127.0.0.1:${server.address().port}`, token, bookToken: token }));
   const day = today(new Date(Date.now() + 2 * 86_400_000));
   await bot.tap(`d|${day}`);
+  await bot.tap(`d|${day}|E2`, [{}]);
   const picture = bot.sent.findLast(entry => entry.method === 'sendPhoto');
   assert.equal(picture.photo.subarray(1, 4).toString(), 'PNG');
   assert.match(picture.caption, /E2: 2 of 2 rooms/);

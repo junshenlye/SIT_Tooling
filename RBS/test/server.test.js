@@ -317,3 +317,19 @@ test('a browser that stalls while starting is replaced once', async () => {
   await assert.rejects(broken.run(() => {}), { code: 'PORTAL_UNAVAILABLE' });
   assert.equal(launches, 2);
 });
+
+test('reads close together share one page load, and an expired one is still noticed', async () => {
+  await call('find', { ...search, from: '14:00', to: '14:30' });
+  const loaded = sit.state.pages;
+  await call('overview', { date, only: 'E2' });
+  assert.equal(sit.state.pages, loaded);
+  const passwords = sit.state.passwords;
+  sit.expireAll();
+  assert.equal((await call('overview', { date, only: '' })).rooms.length, 2);
+  assert.equal(sit.state.passwords, passwords + 1);
+});
+
+test('a big overview adds one picture of every building', async () => {
+  const result = await call('overview', { date, big: true });
+  assert.equal(Buffer.from(result.big, 'base64').subarray(1, 4).toString(), 'PNG');
+});

@@ -130,6 +130,7 @@ Booking and cancelling also need a second token. On the server's own machine it 
 - One RBS request runs at a time. Up to 10 wait; more get `BUSY`.
 - A job running over 150 seconds is stopped (`TIMEOUT`).
 - Identical searches share one visit and are reused for 30 seconds. `checked_at` shows the age.
+- Reads within 2 minutes of each other reuse the loaded booking page. Room data is still asked of RBS each time.
 - `complete`: every room found was checked. `partial`: some were not. `unverified`: nothing could be checked, so do
   not read it as "all booked".
 
@@ -163,6 +164,8 @@ Neither it nor `.env` is encrypted: anything running as that user can read them.
     test/     unit tests, plus end-to-end tests against a fake SIT
     docs/     user flows and architecture
     deploy/   Docker setup for a homelab
+
+To see where a request spends its time, start the server with `RBS_TIMING=1 npm start`.
 
 `npm test` runs everything against a fake SIT; it needs Google Chrome. See [AGENTS.md](AGENTS.md) before changing
 anything that books or cancels.

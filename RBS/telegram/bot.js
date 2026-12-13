@@ -8,7 +8,7 @@ import { clock, minutes, TIMEZONE, today } from '../shared/time.js';
 
 const FIRST = 7 * 60;
 const LAST = 22 * 60;
-const FRESH_MS = 5 * 60_000; // How long one reading of a day is reused while choosing.
+const FRESH_MS = 2 * 60_000; // How long one reading of a day is reused while choosing.
 const OFFER_MS = 5 * 60_000; // How long a "Book" button stays usable.
 const PURPOSES = ['Study discussion', 'Project meeting']; // Preset: chat messages are stored by Telegram.
 const CANCEL_REASON = 'Plans changed'; // RBS requires one.
@@ -87,9 +87,10 @@ function freeRanges(starts) {
   return ranges.map(range => range.join('–')).join(', ');
 }
 
+const EVERY = '*'; // In place of a building name: all of them, which takes about twice as long.
+
 export function createBot({ telegram, rbs, userId, now = () => new Date(), report = () => {} }) {
   const readings = new Map(); // "date|building" -> { result, at }
-  let lastBuilding = ''; // The day picture opens on the building looked at last.
   const offers = new Map(); // id -> a checked choice waiting for the "Book" tap. Used once.
   let offerCount = 0;
 
@@ -110,12 +111,12 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
   };
   const buildingOf = code => code.split('-')[0];
 
-  // One building is read at a time, which is a fraction of the work of reading them all.
+  // A day is first read whole. Once that is old, only the building being looked at is read again.
   async function read(date, building) {
     const cached = fresh(date, building);
     if (cached) return cached;
-    const result = await rbs('overview',
-      { date, from: clock(firstTime(date)), to: clock(LAST), only: building });
+    const result = await rbs('overview', { date, from: clock(firstTime(date)), to: clock(LAST),
+      ...(building === EVERY ? { big: true } : { only: building }) });
     if (result.status !== 'unverified') {
       const entry = { result, at: now() };
       readings.set(`${date}|${building}`, entry);
@@ -141,7 +142,7 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
   // The picture of one building, with a button for each of its rooms that still has time.
   async function day(date, wanted) {
     if (firstTime(date) >= LAST) return { text: 'Too late for today.', rows: [[daysButton]] };
-    const result = await read(date, wanted ?? lastBuilding);
+    const result = await read(date, wanted);
     if (!result.images?.length) {
       return { text: `${dayLabel(date)}\nCould not check any room. This does NOT mean they are all booked.`,
         rows: [[rbsLink], [daysButton]] };
@@ -151,7 +152,6 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     const pictured = result.images.map(image => image.building);
     const building = pictured.includes(wanted) ? wanted : pictured.find(name => open(name).length) ?? pictured[0];
     const buildings = result.buildings ?? pictured;
-    lastBuilding = building;
     const all = result.rooms.filter(room => room.building === building);
     const names = shortNames(all);
     const free = open(building);
@@ -165,7 +165,33 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     return {
       photo: Buffer.from(result.images[pictured.indexOf(building)].image, 'base64'),
       text: lines.join('\n'),
-      rows: [...tabs, ...spread(rooms, 3), [daysButton, button('Refresh', `u|${date}|${building}`), rbsLink]],
+      rows: [...tabs, ...spread(rooms, 3),
+        ...(buildings.length > 1 ? [[button('« All buildings', `d|${date}`)]] : []),
+        [daysButton, button('Refresh', `u|${date}|${building}`), rbsLink]],
+    };
+  }
+
+  // A day opens here: every building in one picture. Picking one then shows its rooms from the same reading.
+  async function whole(date) {
+    if (firstTime(date) >= LAST) return { text: 'Too late for today.', rows: [[daysButton]] };
+    const result = await read(date, EVERY);
+    if (!result.big) {
+      return { text: `${dayLabel(date)}\nCould not check any room. This does NOT mean they are all booked.`,
+        rows: [[rbsLink], [daysButton]] };
+    }
+    const names = result.images.map(image => image.building);
+    const counts = names.map(name => {
+      const rooms = result.rooms.filter(room => room.building === name);
+      return `${name} ${rooms.filter(room => freeStarts(result, room).length).length}/${rooms.length}`;
+    });
+    const lines = [`${dayLabel(date)} · rooms with free time: ${counts.join(', ')}`, 'Pick a building.'];
+    if (result.status === 'partial') lines.push('Incomplete: some rooms or times could not be read.');
+    lines.push(allowance(result));
+    return {
+      photo: Buffer.from(result.big, 'base64'),
+      text: lines.join('\n'),
+      rows: [...spread(names.map(name => button(name, `d|${date}|${name}`)), 5),
+        [daysButton, button('Refresh', `u|${date}|${EVERY}`), rbsLink]],
     };
   }
 
@@ -351,14 +377,15 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     if (kind === 'my') return [true, bookings];
     if (kind === 'u') {
       forget(date);
-      return [true, () => day(date, ...args)];
+      return [true, () => args[0] === EVERY ? whole(date) : day(date, ...args)];
     }
+    if (kind === 'd' && date && !args[0]) return [!fresh(date, EVERY), () => whole(date)];
     if (kind === 'k') return [false, () => askCancel(date)];
     if (kind === 'z') return [true, () => cancelBooking(date)];
     const build = { d: day, r: room, c: confirm, p: review, b: reserve }[kind];
     // Confirm and Book always ask RBS, so they always wait.
-    // The day picture is for a building; every other screen is for a room, whose building its code names.
-    const building = kind === 'd' ? args[0] ?? lastBuilding : kind === 'b' ? '' : buildingOf(args[0] ?? '');
+    // A building's picture names its building; every other screen is for a room, whose code names it.
+    const building = kind === 'd' ? args[0] : kind === 'b' ? '' : buildingOf(args[0] ?? '');
     return build && date ? [kind === 'c' || kind === 'b' || !fresh(date, building), () => build(date, ...args)] : [false, home];
   }
 
@@ -425,6 +452,7 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     };
     try {
       const waiting = booking ? `${parts[0] === 'z' ? 'Cancelling' : 'Booking'}, please wait. Do not tap again...` :
+        /^(d\|[^|]*|u\|[^|]*\|\*)$/.test(data) ? 'Reading every building, about 20 seconds...' :
         'Checking RBS, a few seconds...';
       if (slow) await show({ text: waiting, rows: [] });
       const screen = await build();
