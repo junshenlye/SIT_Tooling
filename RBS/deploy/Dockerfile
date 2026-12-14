@@ -9,6 +9,7 @@ COPY server server
 COPY client client
 COPY cli cli
 COPY telegram telegram
+COPY mcp mcp
 ENV RBS_BROWSER=bundled RBS_ENV_FILE=/run/secrets/sit.env RBS_DATA_DIR=/data HOME=/tmp
 USER pwuser
 CMD ["node", "server/main.js"]
