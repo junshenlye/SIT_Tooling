@@ -83,7 +83,7 @@ deploy/sit.sh logs xsite-server
 | A bot says to sign in | `/signin` |
 | `LOGIN_BLOCKED` (xSiTe) | fix the cause, then `docker exec sit-xsite-server-1 node cli/xsite.js unlock` |
 | Claude cannot connect | `deploy/sit.sh logs hub cloudflared`; Managed OAuth on, redirect URI exact |
-| Claude says a system did not answer | `deploy/sit.sh logs xsite-mcp xsite-server` (or `rbs-`) |
+| Claude says a system did not answer | `deploy/sit.sh logs xsite-mcp xsite-server` (or `rbs-mcp rbs-core`) |
 
 Each system keeps its own sign-in block: after a rejected password, fix `sit.env` before using either.
 
