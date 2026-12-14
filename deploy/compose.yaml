@@ -76,7 +76,7 @@ services:
     depends_on: [xsite-server]
 
   # ---- RBS ----
-  rbs-server:
+  rbs-core:
     <<: *app
     image: sit-rbs:local
     build:
@@ -97,10 +97,10 @@ services:
     command: ["node", "mcp/http.js"]
     env_file: secrets/tokens.env
     environment:
-      RBS_URL: http://rbs-server:8787
+      RBS_URL: http://rbs-core:8787
       RBS_ALLOW_HTTP: "1"
     networks: [rbs, tools]
-    depends_on: [rbs-server]
+    depends_on: [rbs-core]
 
   rbs-bot:
     <<: *app
@@ -109,12 +109,12 @@ services:
     command: ["node", "telegram/main.js"]
     env_file: [secrets/tokens.env, secrets/rbs-bot.env]
     environment:
-      RBS_URL: http://rbs-server:8787
+      RBS_URL: http://rbs-core:8787
       RBS_ALLOW_HTTP: "1"
     volumes:
       - ./data/rbs/book-token:/data/book-token:ro
     networks: [rbs]
-    depends_on: [rbs-server]
+    depends_on: [rbs-core]
 
 networks:
   edge:
