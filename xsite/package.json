@@ -1,6 +1,6 @@
 {
   "name": "sit-xsite",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -11,11 +11,15 @@
     "xsite-mcp": "mcp/server.js"
   },
   "scripts": {
+    "server": "node server/main.js",
+    "telegram": "node telegram/main.js",
     "test": "node --test --test-timeout=60000 test/*.test.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "fflate": "^0.8.4",
     "playwright-core": "1.65.0",
+    "unpdf": "^3.1.0",
     "zod": "^4.6.7"
   }
 }

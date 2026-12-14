@@ -1,0 +1,51 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { createServer } from 'node:http';
+import { XsiteError } from '../core/config.js';
+
+const ROUTES = new Set(['overview', 'tasks', 'activity', 'module', 'files', 'read', 'thread', 'drafts', 'file',
+  'modules',   'status', 'refresh', 'download', 'forums', 'draft', 'login', 'code', 'discard', 'post']);
+export const OWNER_ROUTES = new Set(['login', 'code', 'discard', 'post']); // These need the second token.
+const digest = value => createHash('sha256').update(value).digest();
+const same = (given, expected) => timingSafeEqual(digest(given), digest(expected));
+
+async function readBody(request) {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of request) {
+    if ((size += chunk.length) > 32_768) throw new XsiteError('INVALID_REQUEST', 'The request is too large.');
+    chunks.push(chunk);
+  }
+  try {
+    const body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
+    if (body && typeof body === 'object' && !Array.isArray(body)) return body;
+  } catch { /* reported below */ }
+  throw new XsiteError('INVALID_REQUEST', 'Send a JSON object.');
+}
+
+export function createHttpServer({ service, token, ownerToken }) {
+  if (!token || token.length < 32) throw new XsiteError('NOT_CONFIGURED', 'XSITE_TOKEN must be at least 32 characters.');
+
+  return createServer(async (request, response) => {
+    const reply = (status, body) => {
+      response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      response.end(JSON.stringify(body));
+    };
+    try {
+      if (!same(request.headers.authorization ?? '', `Bearer ${token}`)) {
+        return reply(401, { error: 'UNAUTHORIZED', message: 'Wrong or missing token.' });
+      }
+      const route = request.url.match(/^\/v1\/([a-z]+)$/)?.[1];
+      if (request.method !== 'POST' || !ROUTES.has(route)) {
+        return reply(404, { error: 'NOT_FOUND', message: 'Unknown request.' });
+      }
+      if (OWNER_ROUTES.has(route) && !(ownerToken && same(request.headers['x-xsite-owner-token'] ?? '', ownerToken))) {
+        return reply(403, { error: 'OWNER_ONLY', message: 'Only your Telegram bot may do that.' });
+      }
+      reply(200, { result: await service[route](await readBody(request)) });
+    } catch (error) {
+      if (error instanceof XsiteError) return reply(422, { error: error.code, message: error.message });
+      console.error('Request failed:', error.name);
+      reply(500, { error: 'FAILED', message: 'The xSiTe task failed.' });
+    }
+  });
+}
