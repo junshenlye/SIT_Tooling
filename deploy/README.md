@@ -1,0 +1,95 @@
+# Running it as one service
+
+```text
+Claude app -> Cloudflare (you sign in) -> tunnel -> hub -> xsite-mcp -> xsite-server -> xSiTe
+                                                       -> rbs-mcp   -> rbs-server   -> RBS
+Telegram   <- xsite-bot, rbs-bot (they call out; nothing comes in)
+```
+
+One Claude connector carries both systems. No port is opened on your network.
+
+| You want to | Use |
+| --- | --- |
+| "What do I have to do?", read a lab sheet, get help with it | Claude |
+| "Any replies or new posts?", draft a forum reply | Claude |
+| **Post** that reply | Telegram: `/drafts`, then two taps |
+| Sign in to xSiTe when it asks for a code | Telegram: `/signin` |
+| Get a file on your phone | Telegram: `/files` |
+| Find a room | Claude or the RBS bot |
+| **Book** or cancel a room | the RBS bot |
+
+Every morning (8:00 Singapore) the xSiTe bot reads xSiTe and sends what is due, new forum posts and waiting
+drafts. **If that message stops arriving, something is wrong.**
+
+## Set up
+
+Needs Docker with Compose. On a Proxmox machine use a VM (Debian 13, 2 cores, 4 GB, 40 GB, start at boot).
+
+```bash
+deploy/sit.sh setup
+```
+
+Then fill in the files it made in `deploy/secrets/`:
+
+| File | What goes in it |
+| --- | --- |
+| `sit.env` | your SIT username and password |
+| `xsite-bot.env` | a **new** bot from @BotFather, and your Telegram user ID |
+| `rbs-bot.env` | your RBS bot's token, and your Telegram user ID |
+| `tunnel.env`, `access.env` | from Cloudflare, see below |
+
+`tokens.env` is made for you. A bot whose token is blank is simply not started.
+
+```bash
+deploy/sit.sh up
+```
+
+Then send `/signin` to the xSiTe bot, reply with the code, and send `/refresh`.
+
+**Moving from `RBS/deploy`:** stop it first with `RBS/deploy/rbs.sh down`. Two copies of one bot clash.
+
+## Cloudflare and Claude (once)
+
+The tunnel sends your address to `http://hub:8080` (a tunnel first made for `door-test` still works). Lock the
+address **before** adding the route:
+
+1. **Zero Trust > Access > Applications > Self-hosted**, your address, policy **Allow** with only your email.
+2. In the application's advanced settings turn on **Managed OAuth** and allow the redirect URI
+   `https://claude.ai/api/mcp/auth_callback`.
+3. Put the application's **AUD tag** and your team address in `secrets/access.env`, the tunnel token in
+   `secrets/tunnel.env`.
+4. In claude.ai: **Settings > Connectors > Add custom connector**, `https://<your address>/mcp`.
+
+Ask Claude to "use the door check tool": it says which systems are answering.
+
+## What a model can and cannot do
+
+It can read, download, and write a reply down as a draft. It **cannot** sign in, post, book or cancel: the
+containers it talks to hold no SIT password and no token that allows those. Text from forums and announcements is
+written by other people, so read a draft before you post it.
+
+A reply is sent once. If xSiTe does not say clearly whether it arrived, the draft is marked unsure and is never
+sent again: check the forum.
+
+## If it stops working
+
+```bash
+deploy/sit.sh status
+deploy/sit.sh logs xsite-server
+```
+
+| What you see | Do this |
+| --- | --- |
+| A bot says to sign in | `/signin` |
+| `LOGIN_BLOCKED` (xSiTe) | fix the cause, then `docker exec sit-xsite-server-1 node cli/xsite.js unlock` |
+| Claude cannot connect | `deploy/sit.sh logs hub cloudflared`; Managed OAuth on, redirect URI exact |
+| Claude says a system did not answer | `deploy/sit.sh logs xsite-mcp xsite-server` (or `rbs-`) |
+
+Each system keeps its own sign-in block: after a rejected password, fix `sit.env` before using either.
+
+## Risks you are accepting
+
+- `secrets/sit.env` holds your school password in plain text. Anyone with root or Docker on the machine can read it.
+- Cloudflare can see the traffic between Claude and your server, including marks and forum posts.
+- Your Cloudflare and Claude accounts are now keys to this. Turn on two-factor sign-in for both.
+- Check that SIT's IT rules allow automated sign-in and posting.

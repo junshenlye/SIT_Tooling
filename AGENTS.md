@@ -13,5 +13,7 @@
   all live inside it.
 - A system never imports from another. If two truly need the same code, ask the user before sharing it.
 - Nothing belonging to one system goes at the root.
+- `deploy/` runs the systems together on the home server. It holds no system code, and `deploy/secrets/` is never
+  read or committed (only `*.example`). Run `npm test` in `deploy/hub`.
 
 Each system folder has its own `AGENTS.md`.

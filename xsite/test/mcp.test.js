@@ -37,11 +37,13 @@ const call = async (name, args = {}) => {
   return { text: result.content[0].text, isError: Boolean(result.isError) };
 };
 
-test('offers no way to sign in', async () => {
+test('offers no way to sign in or post', async () => {
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map(tool => tool.name).sort(),
-    ['xsite_download', 'xsite_forums', 'xsite_module', 'xsite_overview', 'xsite_refresh', 'xsite_status',
-      'xsite_thread']);
+  const names = tools.map(tool => tool.name).sort();
+  assert.deepEqual(names, ['xsite_download', 'xsite_draft_reply', 'xsite_drafts', 'xsite_forum_activity',
+    'xsite_forums', 'xsite_module', 'xsite_overview', 'xsite_read_file', 'xsite_refresh', 'xsite_status',
+    'xsite_tasks', 'xsite_thread']);
+  assert.ok(!names.some(name => /login|sign|code|post|send/.test(name)));
 });
 
 test('reads the snapshot and lists downloaded files', async () => {

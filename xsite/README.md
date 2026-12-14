@@ -1,9 +1,19 @@
 # xSiTe
 
-State: sign-in, the module list, a snapshot and file downloads, forums and an MCP server. No Telegram yet.
+Tasks, grades, deadlines, announcements, files and forums from xSiTe, for you and for a model you choose.
+It writes one thing only: a forum reply that you have read and confirmed.
 
-Planned: a read-only snapshot (module content, announcements, forums, files, what changed since last time),
-read through MCP or Telegram.
+| Folder | What it does |
+| --- | --- |
+| `core/` | sign-in, reading xSiTe, the snapshot, file text, drafts, the one reply request |
+| `server/` | owns the browser and the saved session; everything goes through `service.js` |
+| `client/` | how the other layers reach the server |
+| `mcp/` | tools for a model: read and draft, never sign in or post |
+| `telegram/` | your controls: sign-in code, posting, files, the morning message |
+| `cli/` | the same reading from a terminal |
+
+[`deploy/`](../deploy/README.md) runs it as a service with a Claude connector. The rest of this page runs it on
+its own. **Posting a reply has not yet been tried against the real xSiTe.**
 
 ## Sign in
 

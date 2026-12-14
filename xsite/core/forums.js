@@ -9,7 +9,7 @@ const MAX_PAGES = 100;
 
 const gone = status => status === 403 || status === 404;
 
-async function readPosts(get, path) {
+async function readPosts(get, path, me) {
   const found = new Map();
   for (let number = 1; number <= MAX_PAGES; number += 1) {
     const { status, body } = await get(`${path}?pageSize=${PAGE}&pageNumber=${number}`);
@@ -24,6 +24,7 @@ async function readPosts(get, path) {
           id: post.PostId, thread: post.ThreadId, parent: post.ParentPostId ?? null, subject: post.Subject ?? '',
           author: post.IsAnonymous ? 'Anonymous' : post.PostingUserDisplayName ?? 'Unknown',
           posted: post.DatePosted, unread: !post.IsRead, text: plain(post.Message),
+          mine: me !== undefined && String(post.PostingUserId) === String(me),
         })),
       };
     }
@@ -31,7 +32,7 @@ async function readPosts(get, path) {
   return { state: 'failed', posts: [] };
 }
 
-export async function readForums(get, root, moduleId, progress = () => {}) {
+export async function readForums(get, root, moduleId, progress = () => {}, me) {
   const base = `${root}/${moduleId}/discussions/forums/`;
   const forums = await get(base);
   if (gone(forums.status)) return { state: 'unavailable', topics: [] };
@@ -46,9 +47,9 @@ export async function readForums(get, root, moduleId, progress = () => {}) {
     for (const topic of (Array.isArray(listed.body) ? listed.body : []).filter(topic => !topic.IsHidden)) {
       progress(topics.length);
       topics.push({
-        id: topic.TopicId, forum: forum.Name, title: topic.Name,
+        id: topic.TopicId, forumId: forum.ForumId, forum: forum.Name, title: topic.Name,
         mustPost: Boolean(topic.MustPostToParticipate || forum.MustPostToParticipate),
-        ...await readPosts(get, `${path}${topic.TopicId}/posts/`),
+        ...await readPosts(get, `${path}${topic.TopicId}/posts/`, me),
       });
     }
   }
@@ -71,7 +72,7 @@ export function compare(current, previous) {
   return current;
 }
 
-function threads(topic) {
+export function threads(topic) {
   const grouped = new Map();
   for (const post of topic.posts) {
     if (!grouped.has(post.thread)) grouped.set(post.thread, []);
@@ -129,7 +130,8 @@ function renderThread(thread) {
     for (const post of children.get(parent) ?? []) {
       const marks = [post.new && 'new', post.unread && 'unread'].filter(Boolean).join(', ');
       const margin = '> '.repeat(Math.min(depth, 5));
-      out.push(`${margin}**${line(post.author)}**, ${when(post.posted)}${marks ? ` (${marks})` : ''}\n` +
+      out.push(`${margin}**${line(post.author)}**${post.mine ? ' (you)' : ''}, ${when(post.posted)}` +
+        `${marks ? ` (${marks})` : ''} [post ${post.id}]\n` +
         `${margin}\n${quote(post.text).split('\n').map(part => margin + part).join('\n')}\n`);
       walk(post.id, depth + 1);
     }

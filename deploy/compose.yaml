@@ -1,0 +1,123 @@
+# The whole service. Run it through sit.sh, which prepares the files it needs.
+name: sit
+
+x-common: &common
+  restart: unless-stopped
+  init: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+x-app: &app
+  <<: *common
+  user: "${SIT_UID:-1000}:${SIT_GID:-1000}"
+
+services:
+  # ---- The way in from Claude ----
+  cloudflared:
+    <<: *common
+    image: cloudflare/cloudflared:2026.12.0
+    command: ["tunnel", "--no-autoupdate", "run"]
+    env_file: secrets/tunnel.env
+    read_only: true
+    networks: [edge]
+    depends_on:
+      hub:
+        condition: service_healthy
+
+  hub:
+    <<: *common
+    build: hub
+    env_file: secrets/access.env
+    environment:
+      UPSTREAMS: rbs=http://rbs-mcp:8080/mcp,xsite=http://xsite-mcp:8080/mcp
+    read_only: true
+    networks:
+      edge:
+        aliases: [door-test] # The name the tunnel route was first made with.
+      tools: {}
+
+  # ---- xSiTe ----
+  xsite-server:
+    <<: *app
+    image: sit-xsite:local
+    build: ../xsite
+    shm_size: 512mb
+    env_file: secrets/tokens.env
+    environment:
+      XSITE_HOST: 0.0.0.0
+    volumes:
+      - ./secrets/sit.env:/run/secrets/sit.env:ro
+      - ./data/xsite:/data
+    networks: [xsite]
+
+  xsite-mcp:
+    <<: *app
+    image: sit-xsite:local
+    command: ["node", "mcp/http.js"]
+    env_file: secrets/tokens.env
+    environment:
+      XSITE_URL: http://xsite-server:8788
+    networks: [xsite, tools]
+    depends_on: [xsite-server]
+
+  xsite-bot:
+    <<: *app
+    image: sit-xsite:local
+    profiles: [xsite-bot]
+    command: ["node", "telegram/main.js"]
+    env_file: [secrets/tokens.env, secrets/xsite-bot.env]
+    environment:
+      XSITE_URL: http://xsite-server:8788
+      XSITE_OWNER_TOKEN_FILE: /run/secrets/owner-token
+    volumes:
+      # Only the owner token, which lets this bot sign in and post. No password, no cookies.
+      - ./data/xsite/owner-token:/run/secrets/owner-token:ro
+    networks: [xsite]
+    depends_on: [xsite-server]
+
+  # ---- RBS ----
+  rbs-server:
+    <<: *app
+    image: sit-rbs:local
+    build:
+      context: ../RBS
+      dockerfile: deploy/Dockerfile
+    shm_size: 512mb
+    env_file: secrets/tokens.env
+    environment:
+      RBS_HOST: 0.0.0.0
+    volumes:
+      - ./secrets/sit.env:/run/secrets/sit.env:ro
+      - ./data/rbs:/data
+    networks: [rbs]
+
+  rbs-mcp:
+    <<: *app
+    image: sit-rbs:local
+    command: ["node", "mcp/http.js"]
+    env_file: secrets/tokens.env
+    environment:
+      RBS_URL: http://rbs-server:8787
+      RBS_ALLOW_HTTP: "1"
+    networks: [rbs, tools]
+    depends_on: [rbs-server]
+
+  rbs-bot:
+    <<: *app
+    image: sit-rbs:local
+    profiles: [rbs-bot]
+    command: ["node", "telegram/main.js"]
+    env_file: [secrets/tokens.env, secrets/rbs-bot.env]
+    environment:
+      RBS_URL: http://rbs-server:8787
+      RBS_ALLOW_HTTP: "1"
+    volumes:
+      - ./data/rbs/book-token:/data/book-token:ro
+    networks: [rbs]
+    depends_on: [rbs-server]
+
+networks:
+  edge:
+  tools:
+  rbs:
+  xsite:

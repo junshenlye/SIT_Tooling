@@ -1,12 +1,13 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
-  BLOCK_FILE, ENV_FILE, HOME_PATH, LOGIN_HOST, ORIGIN, SESSION_FILE, SNAPSHOT_DIR, SSO_PATH, XsiteError,
+  BLOCK_FILE, BUNDLED_BROWSER, ENV_FILE, HOME_PATH, LOGIN_HOST, ORIGIN, SESSION_FILE, SNAPSHOT_DIR, SSO_PATH, XsiteError,
 } from './config.js';
 import { loadCredentials, onHome, signIn } from './login.js';
 import { apiRoot, collect, content, pageGet } from './collect.js';
 import { pageFile, saveFiles } from './download.js';
 import { readForums, writeForums } from './forums.js';
+import { sendReply } from './post.js';
 import { isCurrent, readModules } from './modules.js';
 import { folderFor, writeSnapshot } from './snapshot.js';
 
@@ -16,9 +17,8 @@ const HOSTS = [new URL(ORIGIN).hostname, LOGIN_HOST];
 export async function launchBrowser({ headless = true } = {}) {
   const { chromium } = await import('playwright-core');
   try {
-    return await chromium.launchPersistentContext('', {
-      channel: 'chrome', headless, chromiumSandbox: true, timeout: 20_000,
-    });
+    return await chromium.launchPersistentContext('', BUNDLED_BROWSER ? { headless: true, timeout: 20_000 } :
+      { channel: 'chrome', headless, chromiumSandbox: true, timeout: 20_000 });
   } catch {
     throw new XsiteError('BROWSER_FAILED', 'Could not start the browser. Check that Chrome is installed.');
   }
@@ -146,6 +146,14 @@ export async function download({ match = '', say = () => {}, snapshotDir = SNAPS
   }, options);
 }
 
+const myId = async get => (await get('/d2l/api/lp/1.45/users/whoami')).body?.Identifier;
+
+async function saveForums(get, root, module, snapshotDir, progress) {
+  const read = await readForums(get, root, module.id, progress, await myId(get));
+  const folder = await folderFor(snapshotDir, module);
+  return { ...await writeForums(folder, module.name, read), folder };
+}
+
 // Every post of one current module's forums, saved into its folder.
 export async function forums({ match, progress, snapshotDir = SNAPSHOT_DIR, ...options }) {
   return signedInOnly(async page => {
@@ -158,10 +166,29 @@ export async function forums({ match, progress, snapshotDir = SNAPSHOT_DIR, ...o
         (found.length ? found : current).map(module => module.name).join(', '));
     }
     const get = pageGet(page);
-    const read = await readForums(get, await apiRoot(get), found[0].id, progress);
-    const folder = await folderFor(snapshotDir, found[0]);
-    return { ...await writeForums(folder, found[0].name, read), folder };
+    return saveForums(get, await apiRoot(get), found[0], snapshotDir, progress);
   }, options);
 }
+
+// The forums of every current module. One that cannot be read keeps its last reading and is named.
+export async function allForums({ snapshotDir = SNAPSHOT_DIR, progress = () => {}, ...options } = {}) {
+  return signedInOnly(async page => {
+    const current = (await readModules(page)).filter(module => isCurrent(module));
+    const get = pageGet(page);
+    const root = await apiRoot(get);
+    const failed = [];
+    for (const [done, module] of current.entries()) {
+      progress(done, current.length);
+      await saveForums(get, root, module, snapshotDir).catch(() => failed.push(module.name));
+    }
+    return { modules: current.length, failed };
+  }, options);
+}
+
+// One reply, sent once. See core/post.js for what each failure means.
+export const reply = (draft, options) => signedInOnly(async page => {
+  const get = pageGet(page);
+  return sendReply(page, await apiRoot(get), draft);
+}, options);
 
 export const signOut = ({ sessionFile = SESSION_FILE } = {}) => rm(sessionFile, { force: true });
