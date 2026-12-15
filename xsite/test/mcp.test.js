@@ -12,13 +12,14 @@ let directory;
 let client;
 before(async () => {
   directory = await mkdtemp(join(tmpdir(), 'sit-mcp-'));
-  for (const name of ['Networks_1', 'Network-Security_2']) {
-    await mkdir(join(directory, name, 'files'), { recursive: true });
-    await writeFile(join(directory, name, 'summary.md'), `# ${name}\n`);
+  for (const [id, name] of [[1, 'Networks'], [2, 'Network Security']]) {
+    const folder = join(directory, `${name.replace(' ', '-')}_${id}`);
+    await mkdir(join(folder, 'files'), { recursive: true });
+    await writeFile(join(folder, 'data.json'), JSON.stringify({ taken: 0, id, name, code: '', start: null,
+      end: null, sections: {} }));
   }
-  await writeFile(join(directory, 'Networks_1', 'files', 'Week 1.pdf'), 'x');
+  await writeFile(join(directory, 'Networks_1', 'files', 'Week 1.txt'), 'subnet masks');
   await writeFile(join(directory, 'Networks_1', 'files', '.saved.json'), '{}');
-  await writeFile(join(directory, 'overview.md'), '# Snapshot\n');
   client = new Client({ name: 'test', version: '1' });
   await client.connect(new StdioClientTransport({
     command: process.execPath,
@@ -37,32 +38,20 @@ const call = async (name, args = {}) => {
   return { text: result.content[0].text, isError: Boolean(result.isError) };
 };
 
-test('offers no way to sign in or post', async () => {
+test('offers finding and reading, and no way to sign in or write', async () => {
   const { tools } = await client.listTools();
-  const names = tools.map(tool => tool.name).sort();
-  assert.deepEqual(names, ['xsite_download', 'xsite_draft_reply', 'xsite_drafts', 'xsite_forum_activity',
-    'xsite_forums', 'xsite_module', 'xsite_overview', 'xsite_read_file', 'xsite_refresh', 'xsite_status',
-    'xsite_tasks', 'xsite_thread']);
-  assert.ok(!names.some(name => /login|sign|code|post|send/.test(name)));
+  assert.deepEqual(tools.map(tool => tool.name).sort(),
+    ['xsite_deadlines', 'xsite_list', 'xsite_open', 'xsite_search', 'xsite_status', 'xsite_sync']);
 });
 
-test('reads the snapshot and lists downloaded files', async () => {
-  assert.equal((await call('xsite_overview')).text, '# Snapshot\n');
-  const { text } = await call('xsite_module', { module: 'networks' });
-  assert.match(text, /# Networks_1[\s\S]*Week 1\.pdf/);
-  assert.doesNotMatch(text, /saved\.json/);
-});
-
-test('asks which module when several match', async () => {
-  const { text, isError } = await call('xsite_module', { module: 'network' });
-  assert.equal(isError, true);
-  assert.match(text, /SEVERAL_MODULES[\s\S]*Network-Security_2/);
+test('searches, then opens what it found', async () => {
+  const { text } = await call('xsite_search', { query: 'subnet' });
+  assert.match(text, /\[1\/file\/Week%201\.txt#1\]/);
+  assert.match((await call('xsite_open', { ref: '1/file/Week%201.txt' })).text, /subnet masks/);
+  assert.doesNotMatch((await call('xsite_list', { types: ['file'] })).text, /saved\.json/);
 });
 
 test('without a session it says so and opens no browser', async () => {
   assert.match((await call('xsite_status')).text, /"state":"none"/);
-  for (const [name, args] of [['xsite_refresh'], ['xsite_download', { module: 'networks' }],
-    ['xsite_forums', { module: 'networks' }]]) {
-    assert.match((await call(name, args)).text, /LOGIN_REQUIRED/);
-  }
+  assert.match((await call('xsite_sync')).text, /LOGIN_REQUIRED/);
 });

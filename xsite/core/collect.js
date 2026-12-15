@@ -34,6 +34,9 @@ async function list(get, path) {
   return next ? { state: 'failed', items: [] } : { state: 'ok', items };
 }
 
+// Files attached to an assignment or an announcement.
+const attached = item => (item.Attachments ?? []).map(file => ({ id: file.FileId, name: file.FileName }));
+
 const section = async (get, path, shape) => {
   const found = await list(get, path);
   return { state: found.state, items: found.items.map(shape) };
@@ -46,17 +49,15 @@ async function assignments(get, base) {
   for (const folder of found.items.filter(folder => !folder.IsHidden)) {
     const mine = await list(get, `${base}/dropbox/folders/${folder.Id}/submissions/mysubmissions/`);
     if (mine.state === 'failed') state = 'failed';
-    const known = mine.state === 'ok';
     const feedback = mine.items.map(entry => entry.Feedback).find(Boolean);
     items.push({
       id: folder.Id,
       title: folder.Name,
       due: folder.DueDate ?? null,
-      // null: xSiTe would not say.
-      submitted: known ? mine.items.some(entry => entry.Submissions?.length) : null,
       score: feedback?.Score ?? null,
       feedback: text(feedback?.Feedback),
       instructions: text(folder.CustomInstructions),
+      files: attached(folder),
     });
   }
   return { state, items };
@@ -93,51 +94,37 @@ export async function apiRoot(get) {
   return `/d2l/api/le/${le}`;
 }
 
-export async function collect(get, modules, progress = () => {}) {
-  const root = await apiRoot(get);
-  const due = modules.length ?
-    await list(get, `${root}/content/myItems/due/?orgUnitIdsCSV=${modules.map(module => module.id)}`) :
-    { state: 'ok', items: [] };
-  const updates = modules.length ?
-    await list(get, `${root}/updates/myUpdates/?orgUnitIdsCSV=${modules.map(module => module.id)}`) :
-    { state: 'ok', items: [] };
-  // null: could not be read. A module without an entry has nothing unread.
-  const unread = id => updates.state !== 'ok' ? null :
-    updates.items.find(item => String(item.OrgUnitId) === String(id))?.UnreadDiscussions ?? 0;
+const dueItems = async (get, root, id) => {
+  const found = await list(get, `${root}/content/myItems/due/?orgUnitIdsCSV=${id}`);
+  return { state: found.state, items: found.items.filter(item => String(item.OrgUnitId) === String(id))
+    .map(item => ({ id: item.ItemId, title: item.ItemName, due: item.DueDate ?? item.EndDate ?? null })) };
+};
 
-  const found = [];
-  for (const module of modules) {
-    progress(found.length, modules.length);
-    const base = `${root}/${module.id}`;
-    found.push({
-      id: module.id,
-      name: module.name,
-      unread: unread(module.id),
-      sections: {
-        announcements: await section(get, `${base}/news/`, news => ({
-          id: news.Id, title: news.Title, posted: news.StartDate ?? news.CreatedDate ?? null, body: text(news.Body),
-        })),
-        grades: await section(get, `${base}/grades/values/myGradeValues/`, grade => ({
-          id: grade.GradeObjectIdentifier, title: grade.GradeObjectName, grade: grade.DisplayedGrade ?? '',
-          points: grade.PointsNumerator ?? null, outOf: grade.PointsDenominator ?? null,
-          comments: text(grade.Comments),
-        })),
-        assignments: await assignments(get, base),
-        quizzes: await section(get, `${base}/quizzes/`, quiz => ({
-          id: quiz.QuizId, title: quiz.Name, opens: quiz.StartDate ?? null,
-          due: quiz.DueDate ?? quiz.EndDate ?? null,
-        })),
-        due: {
-          state: due.state,
-          // This list alone gives the module id as text.
-          items: due.items.filter(item => String(item.OrgUnitId) === String(module.id)).map(item => ({
-            id: item.ItemId, title: item.ItemName, due: item.DueDate ?? item.EndDate ?? null,
-            done: Boolean(item.DateCompleted),
-          })),
-        },
-        content: await content(get, base),
-      },
-    });
-  }
-  return found;
+// Everything xSiTe lists about one module, apart from its forums and the files themselves.
+export async function collectModule(get, root, module) {
+  const base = `${root}/${module.id}`;
+  return {
+    id: module.id,
+    name: module.name,
+    code: module.code ?? '',
+    start: module.start ?? null,
+    end: module.end ?? null,
+    sections: {
+      announcements: await section(get, `${base}/news/`, news => ({
+        id: news.Id, title: news.Title, posted: news.StartDate ?? news.CreatedDate ?? null, body: text(news.Body),
+        files: attached(news),
+      })),
+      grades: await section(get, `${base}/grades/values/myGradeValues/`, grade => ({
+        id: grade.GradeObjectIdentifier, title: grade.GradeObjectName, grade: grade.DisplayedGrade ?? '',
+        points: grade.PointsNumerator ?? null, outOf: grade.PointsDenominator ?? null,
+        comments: text(grade.Comments),
+      })),
+      assignments: await assignments(get, base),
+      quizzes: await section(get, `${base}/quizzes/`, quiz => ({
+        id: quiz.QuizId, title: quiz.Name, opens: quiz.StartDate ?? null, due: quiz.DueDate ?? quiz.EndDate ?? null,
+      })),
+      due: await dueItems(get, root, module.id),
+      content: await content(get, base),
+    },
+  };
 }

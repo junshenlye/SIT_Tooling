@@ -74,7 +74,7 @@ export async function saveFiles(folder, items, get, say = () => {}) {
     }
     const name = await free(folder, fileName(disposition, item));
     await writeFile(join(folder, name), bytes, { mode: 0o600, flag: 'wx' });
-    saved[item.id] = { name, modified: item.modified };
+    saved[item.id] = { name, modified: item.modified, ...(item.from && { from: item.from }) };
     await writeFile(`${record}.new`, JSON.stringify(saved), { mode: 0o600 });
     await rename(`${record}.new`, record);
     result.added += 1;

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { LOGIN_HOST, ORIGIN } from '../core/config.js';
 import { isCurrent } from '../core/modules.js';
-import { check, download, launchBrowser, login, modules } from '../core/session.js';
+import { check, sync, launchBrowser, login, modules } from '../core/session.js';
 
 let directory;
 before(async () => {
@@ -74,6 +74,14 @@ function fakeSit({ password = 'ok', second = 'code', xsite = false, sso = false,
           return route.fulfill({ contentType: 'application/pdf', body: Buffer.from([37, 80, 68, 70, 0, 255]),
             headers: { 'content-disposition': "attachment; filename*=UTF-8''..%2FWeek%201.pdf" } });
         }
+        if (url.pathname.endsWith('/dropbox/folders/')) {
+          return json([{ Id: 7, Name: 'Lab', Attachments: [{ FileId: 5, FileName: 'sheet.txt' }] }]);
+        }
+        if (url.pathname.endsWith('/folders/7/attachments/5')) {
+          return route.fulfill({ contentType: 'text/plain', body: 'attached sheet',
+            headers: { 'content-disposition': 'attachment; filename="sheet.txt"' } });
+        }
+        if (/\/(news|mysubmissions|forums)\/$/.test(url.pathname)) return json([]);
         if (url.pathname.startsWith('/d2l/api/')) return route.fulfill({ status: 200, body: '{}' });
         return html(`<script>location.replace('${ADFS}')</script>`);
       }
@@ -200,14 +208,15 @@ test('an expired session asks for login and sends no password', async () => {
   assert.equal(sit.sent.passwords, 0);
 });
 
-test('downloads each file once, byte for byte, under a safe name', async () => {
+test('a sync saves files and attachments once, byte for byte, under safe names', async () => {
   const where = await savedSession();
-  const snapshotDir = join(directory, 'downloads');
-  const run = () => download({ ...where, snapshotDir, match: 'netw', launch: fakeSit({ xsite: true }).launch });
-  const [first] = await run();
-  assert.deepEqual([first.added, first.kept, first.failed], [1, 0, []]);
-  const saved = await readFile(join(snapshotDir, 'Networks_1', 'files', 'Week 1.pdf'));
-  assert.deepEqual([...saved], [37, 80, 68, 70, 0, 255]);
-  const [second] = await run();
-  assert.deepEqual([second.added, second.kept], [0, 1]);
+  const snapshotDir = join(directory, 'synced');
+  const run = () => sync({ ...where, snapshotDir, module: 'netw', launch: fakeSit({ xsite: true }).launch });
+  const [first] = (await run()).modules;
+  assert.deepEqual([first.name, first.added, first.kept], ['Networks', 2, 0]);
+  const files = join(snapshotDir, 'Networks_1', 'files');
+  assert.deepEqual([...await readFile(join(files, 'Week 1.pdf'))], [37, 80, 68, 70, 0, 255]);
+  assert.equal(await readFile(join(files, 'sheet.txt'), 'utf8'), 'attached sheet');
+  const [second] = (await run()).modules;
+  assert.deepEqual([second.added, second.kept], [0, 2]);
 });

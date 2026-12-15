@@ -3,7 +3,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { connect } from '../client/index.js';
 import { XsiteError } from '../core/config.js';
-import { COMMANDS, createBot, untilHour } from './bot.js';
+import { COMMANDS, createBot } from './bot.js';
 
 try {
   const token = process.env.TELEGRAM_BOT_TOKEN;
@@ -13,21 +13,13 @@ try {
   }
   const xsite = await connect({ owner: true });
 
-  // A file has to be uploaded as a form; everything else is JSON.
-  function encode({ document, ...body }) {
-    if (!document) return { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
-    const form = new FormData();
-    for (const [key, value] of Object.entries(body)) form.set(key, String(value));
-    form.set('document', new Blob([document.bytes]), document.name);
-    return { body: form };
-  }
-
   // Errors name the method only: the request URL contains the bot token.
   async function telegram(method, body) {
     let reply;
     try {
       const response = await fetch(`https://api.telegram.org/bot${token}/${method}`,
-        { method: 'POST', signal: AbortSignal.timeout(120_000), ...encode(body) });
+        { method: 'POST', signal: AbortSignal.timeout(120_000),
+          headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
       reply = await response.json();
     } catch {
       throw new Error(`Telegram ${method} failed to connect`);
@@ -38,17 +30,6 @@ try {
 
   const report = error => console.error(error.message);
   const bot = createBot({ telegram, xsite, userId, report });
-
-  const hour = Number(process.env.XSITE_DIGEST_HOUR ?? 8);
-  if (hour >= 0 && hour < 24) {
-    (async () => {
-      for (;;) {
-        // Counted from a minute ahead, so a timer that fires early cannot send it twice.
-        await delay(untilHour(hour, Date.now() + 60_000) + 60_000);
-        await bot.digest(userId).catch(report);
-      }
-    })();
-  }
 
   // Taps made while the bot was off are dropped, not replayed later.
   await telegram('deleteWebhook', { drop_pending_updates: true });

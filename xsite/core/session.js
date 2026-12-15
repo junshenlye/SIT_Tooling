@@ -4,12 +4,13 @@ import {
   BLOCK_FILE, BUNDLED_BROWSER, ENV_FILE, HOME_PATH, LOGIN_HOST, ORIGIN, SESSION_FILE, SNAPSHOT_DIR, SSO_PATH, XsiteError,
 } from './config.js';
 import { loadCredentials, onHome, signIn } from './login.js';
-import { apiRoot, collect, content, pageGet } from './collect.js';
+import { apiRoot, collectModule, pageGet } from './collect.js';
 import { pageFile, saveFiles } from './download.js';
 import { readForums, writeForums } from './forums.js';
-import { sendReply } from './post.js';
 import { isCurrent, readModules } from './modules.js';
-import { folderFor, writeSnapshot } from './snapshot.js';
+import { listFiles, textOf } from './files.js';
+import { folderFor, writeModule } from './store.js';
+import { corrections, inTerm, termFor } from './term.js';
 
 // xSiTe's own cookies, and the SIT sign-in cookies that may renew them without a code.
 const HOSTS = [new URL(ORIGIN).hostname, LOGIN_HOST];
@@ -115,80 +116,69 @@ async function signedInOnly(task, options) {
 
 export const modules = options => signedInOnly(readModules, options);
 
-export async function snapshot({ snapshotDir = SNAPSHOT_DIR, progress, ...options } = {}) {
-  const found = await signedInOnly(async page =>
-    collect(pageGet(page), (await readModules(page)).filter(module => isCurrent(module)), progress), options);
-  return { ...await writeSnapshot(snapshotDir, found), folder: snapshotDir };
-}
-
-// Files of the current modules whose name or code contains `match`, into each module's files/ folder.
-export async function download({ match = '', say = () => {}, snapshotDir = SNAPSHOT_DIR, ...options } = {}) {
-  return signedInOnly(async page => {
-    const wantedText = match.toLowerCase();
-    const chosen = (await readModules(page)).filter(module => isCurrent(module) &&
-      `${module.name} ${module.code}`.toLowerCase().includes(wantedText));
-    const get = pageGet(page);
-    const file = pageFile(page);
-    const root = await apiRoot(get);
-    const done = [];
-    for (const module of chosen) {
-      const listed = await content(get, `${root}/${module.id}`);
-      if (listed.state !== 'ok') {
-        done.push({ name: module.name, state: listed.state });
-        continue;
-      }
-      say(`${module.name}:`);
-      const folder = join(await folderFor(snapshotDir, module), 'files');
-      done.push({ name: module.name, state: 'ok', ...await saveFiles(folder, listed.items,
-        item => file(`${root}/${module.id}/content/topics/${item.id}/file`), name => say(`  ${name}`)) });
-    }
-    return done;
-  }, options);
-}
-
 const myId = async get => (await get('/d2l/api/lp/1.45/users/whoami')).body?.Identifier;
 
-async function saveForums(get, root, module, snapshotDir, progress) {
-  const read = await readForums(get, root, module.id, progress, await myId(get));
+// The files one module offers: its content, and whatever is attached to assignments and announcements.
+function offered(root, data) {
+  const base = `${root}/${data.id}`;
+  const list = data.sections.content.items.map(item => ({ ...item, path: `${base}/content/topics/${item.id}/file` }));
+  const attached = (section, route) => {
+    for (const item of data.sections[section].items) {
+      for (const file of item.files ?? []) {
+        const [, title, type] = /^(.*)\.([a-z0-9]{1,5})$/i.exec(file.name) ?? [null, file.name, 'file'];
+        list.push({ id: `${section}-${item.id}-${file.id}`, title, type: type.toLowerCase(), modified: null,
+          from: `Attached to ${item.title}`, path: `${base}/${route}/${item.id}/attachments/${file.id}` });
+      }
+    }
+  };
+  attached('assignments', 'dropbox/folders');
+  attached('announcements', 'news');
+  return list;
+}
+
+async function syncModule({ get, file, root, me }, module, snapshotDir) {
+  const data = await collectModule(get, root, module);
   const folder = await folderFor(snapshotDir, module);
-  return { ...await writeForums(folder, module.name, read), folder };
+  const files = await saveFiles(join(folder, 'files'), offered(root, data), item => file(item.path));
+  for (const name of await listFiles(folder)) await textOf(folder, name).catch(() => {});
+  const problems = [...files.failed.map(title => `file "${title}"`), ...files.large.map(title => `too large "${title}"`)];
+  try {
+    const forums = await writeForums(folder, await readForums(get, root, module.id, undefined, me));
+    if (forums.state === 'failed' || forums.topics.some(topic => ['failed', 'stale'].includes(topic.state))) {
+      problems.push('forums');
+    }
+  } catch {
+    problems.push('forums');
+  }
+  const stored = await writeModule(folder, { ...data, problems });
+  for (const [name, section] of Object.entries(stored.sections)) {
+    if (['failed', 'stale'].includes(section.state)) problems.push(name);
+  }
+  return { name: module.name, added: files.added, kept: files.kept, problems };
 }
 
-// Every post of one current module's forums, saved into its folder.
-export async function forums({ match, progress, snapshotDir = SNAPSHOT_DIR, ...options }) {
+// Fetches everything for the modules of one trimester: details, files, attachments and forums.
+export async function sync({ term, module = '', progress = () => {}, snapshotDir = SNAPSHOT_DIR, ...options } = {}) {
   return signedInOnly(async page => {
-    const current = (await readModules(page)).filter(module => isCurrent(module));
-    const found = current.filter(module =>
-      `${module.name} ${module.code}`.toLowerCase().includes(match.toLowerCase()));
-    if (found.length !== 1) {
-      throw new XsiteError(found.length ? 'SEVERAL_MODULES' : 'NO_SUCH_MODULE',
-        `${found.length ? 'Several modules match' : 'No module matches'}. Use one of: ` +
-        (found.length ? found : current).map(module => module.name).join(', '));
-    }
+    const fixed = await corrections(snapshotDir);
+    const listed = (await readModules(page)).filter(each => each.open)
+      .map(each => ({ ...each, term: termFor(each, fixed) }));
+    const words = module.toLowerCase().split(/\s+/).filter(Boolean);
+    // With no trimester named, only what is running now.
+    const chosen = (!term || term === 'current' ? listed.filter(each => isCurrent(each)) : inTerm(listed, term))
+      .filter(each => words.every(word => `${each.name} ${each.code}`.toLowerCase().includes(word)));
+    if (!chosen.length) throw new XsiteError('NO_SUCH_MODULE', 'No module matches that module and trimester.');
     const get = pageGet(page);
-    return saveForums(get, await apiRoot(get), found[0], snapshotDir, progress);
+    const reading = { get, file: pageFile(page), root: await apiRoot(get), me: await myId(get) };
+    const done = [];
+    for (const each of chosen) {
+      progress(done.length, chosen.length);
+      // One module that breaks does not lose the others.
+      done.push(await syncModule(reading, each, snapshotDir)
+        .catch(() => ({ name: each.name, added: 0, kept: 0, problems: ['the whole module'] })));
+    }
+    return { modules: done };
   }, options);
 }
-
-// The forums of every current module. One that cannot be read keeps its last reading and is named.
-export async function allForums({ snapshotDir = SNAPSHOT_DIR, progress = () => {}, ...options } = {}) {
-  return signedInOnly(async page => {
-    const current = (await readModules(page)).filter(module => isCurrent(module));
-    const get = pageGet(page);
-    const root = await apiRoot(get);
-    const failed = [];
-    for (const [done, module] of current.entries()) {
-      progress(done, current.length);
-      await saveForums(get, root, module, snapshotDir).catch(() => failed.push(module.name));
-    }
-    return { modules: current.length, failed };
-  }, options);
-}
-
-// One reply, sent once. See core/post.js for what each failure means.
-export const reply = (draft, options) => signedInOnly(async page => {
-  const get = pageGet(page);
-  return sendReply(page, await apiRoot(get), draft);
-}, options);
 
 export const signOut = ({ sessionFile = SESSION_FILE } = {}) => rm(sessionFile, { force: true });

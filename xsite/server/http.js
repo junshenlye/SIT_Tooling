@@ -2,9 +2,8 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { XsiteError } from '../core/config.js';
 
-const ROUTES = new Set(['overview', 'tasks', 'activity', 'module', 'files', 'read', 'thread', 'drafts', 'file',
-  'modules',   'status', 'refresh', 'download', 'forums', 'draft', 'login', 'code', 'discard', 'post']);
-export const OWNER_ROUTES = new Set(['login', 'code', 'discard', 'post']); // These need the second token.
+const ROUTES = new Set(['search', 'list', 'open', 'deadlines', 'status', 'sync', 'login', 'code']);
+export const OWNER_ROUTES = new Set(['login', 'code']); // These need the second token.
 const digest = value => createHash('sha256').update(value).digest();
 const same = (given, expected) => timingSafeEqual(digest(given), digest(expected));
 

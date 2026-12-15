@@ -12,7 +12,7 @@ Self-hosted tools that cut the clicking out of everyday systems at the Singapore
 | Folder | System | What you get | State |
 | --- | --- | --- | --- |
 | [**RBS**](RBS/) | Resource Booking System, discussion rooms | Find, book and cancel from Telegram or an AI agent | In daily use on a laptop |
-| [**xsite**](xsite/) | xSiTe, the learning site | Tasks, grades, files and forums from Claude or Telegram; replies drafted by a model, posted by you | New |
+| [**xsite**](xsite/) | xSiTe, the learning site | Search and read every module's material from Claude, by trimester | New |
 | [IN4SIT](IN4SIT/) | IN4SIT | | Not started |
 
 **Start here: [RBS/README.md](RBS/README.md) or [xsite/README.md](xsite/README.md)**
@@ -23,7 +23,7 @@ Self-hosted tools that cut the clicking out of everyday systems at the Singapore
 - **Secrets stay on your machine.** Settings files are git-ignored; only `*.example` templates are committed.
 - **Gentle on the real systems.** One request at a time, and nothing runs unless you ask.
 - **Honest answers.** An unclear result is reported as unclear, never as success.
-- **Nothing changes without your yes.** Booking, cancelling and posting a forum reply each take an explicit confirmation.
+- **Nothing changes without your yes.** Booking and cancelling each take an explicit confirmation; xSiTe is only read.
 
 ## How it fits together
 
@@ -34,10 +34,10 @@ flowchart TB
     phone([Telegram app]) <--> tg[Telegram]
 
     subgraph xsite ["xsite/"]
-        xmcp["mcp/<br/>read and draft"] --> xclient["client/"]
-        xbot["telegram/<br/>sign in, post, files"] --> xclient
+        xmcp["mcp/<br/>search and read"] --> xclient["client/"]
+        xbot["telegram/<br/>sign in, sync"] --> xclient
         xclient -- HTTP --> xserver["server/<br/>one browser, one queue"]
-        xserver --> xcore["core/<br/>sign-in, snapshot, forums, files, drafts"]
+        xserver --> xcore["core/<br/>sign-in, sync, trimesters, search"]
         xcli["cli/"] --> xcore
         xmcp -. on a laptop .-> xserver
     end
@@ -69,7 +69,7 @@ Systems do not import from each other. Only repository-wide rules and the shared
 live at the root.
 
     RBS/        discussion room booking
-    xsite/      xSiTe tasks, files, forums and replies
+    xsite/      xSiTe sync and search
     IN4SIT/     not started
     deploy/     runs the systems together as one service (see deploy/README.md)
     AGENTS.md   rules for AI agents (and people) changing this repository

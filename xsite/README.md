@@ -1,19 +1,19 @@
 # xSiTe
 
-Tasks, grades, deadlines, announcements, files and forums from xSiTe, for you and for a model you choose.
-It writes one thing only: a forum reply that you have read and confirmed.
+Find anything in your xSiTe modules, from the command line or by asking a model: assignment instructions,
+announcements, the text of slides and lab sheets, forum posts, links, grades and dates. It only reads.
 
 | Folder | What it does |
 | --- | --- |
-| `core/` | sign-in, reading xSiTe, the snapshot, file text, drafts, the one reply request |
+| `core/` | sign-in, the sync, file text, trimesters, search |
 | `server/` | owns the browser and the saved session; everything goes through `service.js` |
 | `client/` | how the other layers reach the server |
-| `mcp/` | tools for a model: read and draft, never sign in or post |
-| `telegram/` | your controls: sign-in code, posting, files, the morning message |
-| `cli/` | the same reading from a terminal |
+| `mcp/` | tools for a model: find and read; no sign-in |
+| `telegram/` | sign-in code, sync and status from your phone |
+| `cli/` | the same from a terminal |
 
 [`deploy/`](../deploy/README.md) runs it as a service with a Claude connector. The rest of this page runs it on
-its own. **Posting a reply has not yet been tried against the real xSiTe.**
+its own.
 
 ## Sign in
 
@@ -36,53 +36,54 @@ not know, `login --show` opens a browser window where you finish it yourself.
 "Current" means open to you and inside its start and end dates, if it has any. The list comes from xSiTe's
 data interface and is all pages or an error.
 
-## Snapshot
+## Sync
 
-    node cli/xsite.js snapshot
+    node cli/xsite.js sync                     # current trimester, every module
+    node cli/xsite.js sync networks            # one module
+    node cli/xsite.js sync --term previous     # an older trimester
 
-Writes `snapshot/` (ignored by git): `overview.md` with what is coming up, what changed and what could not be
-read, unread forum counts, and per current module a `summary.md` and a `data.json` for a model. It holds grades, assignments and
-your submissions, quizzes, due items, announcements and the list of content. No files are downloaded and no
-forum posts are read; see Forums for that. These are your marks: sharing a summary with a model sends it to that model.
+A sync saves into `snapshot/` (ignored by git), one folder per module: assignment instructions and feedback,
+announcements, quizzes, grades, due dates, the content list, forum posts, content files and files attached to
+assignments or announcements. Files already saved are skipped. Video, audio, anything over 100 MB, SCORM lessons
+and `ContentService` items are not saved. Anything that could not be read is named. These are your marks and your
+classmates' names, and files from other people: open them as you would any download.
 
-## Forums
+## Find things
 
-    node cli/xsite.js forums INF1001                 # read a module's forums, list its threads
-    node cli/xsite.js forums INF1001 --thread 1234   # one thread with its replies, from that reading
+    node cli/xsite.js search routing report            # everything in the current trimester
+    node cli/xsite.js search ospf --type brief,file    # brief = assignment instructions
+    node cli/xsite.js search recursion --term all
+    node cli/xsite.js search quiz --since 2026-12-01
+    node cli/xsite.js list                             # modules and how much each holds
+    node cli/xsite.js list networks --type forum
+    node cli/xsite.js open '42/file/Week%202.pptx#2'   # a ref from search or list
+    node cli/xsite.js deadlines
 
-Threads with posts that are new since your last reading come first; "unread" is xSiTe's own count, which
-reading here does not change. The module's folder gets `forums.md` with every post. Posts carry your
-classmates' names, so sharing them with a model sends those names to it. The snapshot's overview shows unread
-counts per module without reading any posts.
+Results are short, ten at a time, and `open` returns one page, slide, thread or 8,000 characters, so a model is
+not flooded. PDF, Word, PowerPoint, web pages and code are searchable. Scanned pages and text in pictures are not.
 
-## Download files
+**Trimesters** are worked out from each module's start date (T1 September, T2 January, T3 May). If one is wrong,
+write `snapshot/terms.json`, for example `{"INF1001": "AY2026-T1"}`, using the module's code or id.
 
-    node cli/xsite.js download networks   # modules whose name or code contains "networks"
-    node cli/xsite.js download            # every current module
-
-Saves content files into each module's `snapshot/<module>/files/`: documents, slides, web pages and code, not
-video or audio, nothing over 100 MB, and not links, SCORM lessons or `ContentService` items. Files already saved
-are skipped. A changed file is saved as a new copy, so your own notes are never overwritten. These files come
-from other people: open them as you would any download.
+**Dates** come from what teachers set in xSiTe, which is not always kept up. Search announcements and files too.
 
 ## Use it from a model (MCP)
 
     claude mcp add sit-xsite -- node /absolute/path/to/SIT_Tooling/xsite/mcp/server.js
 
-Then ask in plain words: *"What's due this week?"*, *"Get the INF1001 lab files and summarise the latest one."*
+Then ask in plain words: *"Where does it say how to submit the lab?"*, *"Explain this week's networking slides."*
 
 | Tool | Does | Contacts xSiTe |
 | --- | --- | :---: |
-| `xsite_overview`, `xsite_module` | Read the last snapshot | no |
-| `xsite_refresh` | Take a new snapshot | yes |
-| `xsite_download` | Save one module's new files | yes |
-| `xsite_forums` | Read one module's forums, list threads | yes |
-| `xsite_thread` | One thread with its replies | no |
+| `xsite_search` | Short matches across everything synced | no |
+| `xsite_open` | One result, a part at a time | no |
+| `xsite_list` | Names and refs | no |
+| `xsite_deadlines` | Dates set in xSiTe | no |
+| `xsite_sync` | Fetch again | yes |
 | `xsite_status` | Is the sign-in still good? | yes |
 
-It cannot sign in: when the session expires, run `node cli/xsite.js login` yourself. It runs on your computer,
-so from a phone you need a way into a session there, such as Claude Code Remote Control. What the model reads,
-including your marks, is sent to that model.
+It cannot sign in: when the session expires, run `node cli/xsite.js login`, or send `/signin` to the bot. What the
+model reads, including your marks, is sent to that model.
 
 ## What xSiTe hands over
 

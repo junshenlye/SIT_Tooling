@@ -1,20 +1,22 @@
 #!/usr/bin/env node
 import { createInterface } from 'node:readline/promises';
 import { setTimeout as delay } from 'node:timers/promises';
+import { parseArgs } from 'node:util';
 import { unlock } from '../core/login.js';
-import { index } from '../core/forums.js';
-import { readThread } from '../core/library.js';
+import { deadlines, list, open, search } from '../core/library.js';
 import { isCurrent } from '../core/modules.js';
-import { check, download, forums, login, modules, signOut, snapshot } from '../core/session.js';
+import { check, login, modules, signOut, sync } from '../core/session.js';
 
 const USAGE = `Usage: xsite <command>
   login [--show]   sign in; a code, if asked, is typed here (or in a window with --show)
   status           is the saved session still good?
   watch [minutes]  check again and again until it expires (default 30)
   modules [--all] [--json]  your current modules, or every one
-  snapshot         save grades, deadlines, announcements and content lists
-  download [name]  save new content files, for every current module or those matching a name
-  forums <name> [--thread number]  read a module's forums, or show one thread already read
+  sync [module]    fetch details, files and forums, current trimester unless --term says otherwise
+  search <words>   find text in what was synced [--term] [--module] [--type brief,file] [--since] [--limit]
+  list [module]    what was synced [--term] [--type]
+  open <ref>       one result in full [--offset]
+  deadlines        dates set in xSiTe [--term] [--module]
   logout           forget the saved session
   unlock           allow sign-in again after a failure`;
 
@@ -42,6 +44,8 @@ async function askCode() {
 }
 
 const [command, ...options] = process.argv.slice(2);
+const flags = () => parseArgs({ args: options, allowPositionals: true, options: Object.fromEntries(
+  ['term', 'module', 'type', 'since', 'limit', 'offset'].map(name => [name, { type: 'string' }])) });
 const [option] = options;
 const commands = {
   async login() {
@@ -74,31 +78,29 @@ const commands = {
     for (const { code, name } of shown) console.log(`${name}${code ? `  [${code}]` : ''}`);
     console.log(`${shown.length} shown, ${all.length} in total.`);
   },
-  async snapshot() {
-    const { modules: count, changes, upcoming, gaps, folder } = await snapshot();
-    console.log(`${count} modules, ${upcoming} coming up, ` +
-      (changes === null ? 'first snapshot' : `${changes} changes`) +
-      (gaps ? `, ${gaps} parts could not be read` : '') + `.\nOpen ${folder}/overview.md`);
-  },
-  async download() {
-    const done = await download({ match: options.join(' '), say: text => console.log(text) });
-    if (!done.length) throw new Error('No current module matches that.');
-    const total = key => done.reduce((sum, module) => sum + (module[key]?.length ?? module[key] ?? 0), 0);
-    for (const { name, state, large = [], failed = [] } of done) {
-      if (state !== 'ok') console.log(`${name}: content ${state === 'unavailable' ? 'not available' : 'could not be read'}`);
-      for (const title of large) console.log(`${name}: too large, skipped: ${title}`);
-      for (const title of failed) console.log(`${name}: failed: ${title}`);
+  async sync() {
+    const { values, positionals } = flags();
+    const { modules: done } = await sync({ term: values.term, module: positionals.join(' '),
+      progress: (at, all) => console.log(`Module ${at + 1} of ${all}...`) });
+    for (const { name, added, kept, problems } of done) {
+      console.log(`${name}: ${added} new files, ${kept} already there` +
+        `${problems.length ? `. Not fully read: ${problems.join(', ')}` : ''}`);
     }
-    console.log(`${total('added')} saved, ${total('kept')} already there, ${total('failed')} failed.`);
-    if (total('failed')) process.exitCode = 1;
   },
-  async forums() {
-    const at = options.indexOf('--thread');
-    const match = options.slice(0, at < 0 ? undefined : at).join(' ');
-    if (!match) throw new Error('Name a module, e.g. xsite forums INF1001');
-    if (at >= 0) return console.log(await readThread(match, options[at + 1]));
-    const data = await forums({ match });
-    console.log(`${index(data, 30)}\nEvery post: ${data.folder}/forums.md`);
+  async search() {
+    const { values, positionals } = flags();
+    console.log(await search({ ...values, types: values.type?.split(','), query: positionals.join(' ') }));
+  },
+  async list() {
+    const { values, positionals } = flags();
+    console.log(await list({ ...values, types: values.type?.split(','), module: positionals.join(' ') }));
+  },
+  async open() {
+    const { values, positionals } = flags();
+    console.log(await open({ ref: positionals[0], offset: values.offset }));
+  },
+  async deadlines() {
+    console.log(await deadlines(flags().values));
   },
   async logout() {
     await signOut();

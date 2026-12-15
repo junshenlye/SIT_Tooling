@@ -10,16 +10,12 @@ One Claude connector carries both systems. No port is opened on your network.
 
 | You want to | Use |
 | --- | --- |
-| "What do I have to do?", read a lab sheet, get help with it | Claude |
-| "Any replies or new posts?", draft a forum reply | Claude |
-| **Post** that reply | Telegram: `/drafts`, then two taps |
+| Find a brief, slide, announcement or forum post | Claude |
+| "What is due?" | Claude |
+| Fetch new material | Claude ("sync xSiTe") or Telegram: `/sync` |
 | Sign in to xSiTe when it asks for a code | Telegram: `/signin` |
-| Get a file on your phone | Telegram: `/files` |
 | Find a room | Claude or the RBS bot |
 | **Book** or cancel a room | the RBS bot |
-
-Every morning (8:00 Singapore) the xSiTe bot reads xSiTe and sends what is due, new forum posts and waiting
-drafts. **If that message stops arriving, something is wrong.**
 
 ## Set up
 
@@ -44,7 +40,8 @@ Then fill in the files it made in `deploy/secrets/`:
 deploy/sit.sh up
 ```
 
-Then send `/signin` to the xSiTe bot, reply with the code, and send `/refresh`.
+Then send `/signin` to the xSiTe bot, reply with the code, and send `/sync`. Without that bot, run
+`docker exec -it sit-xsite-server-1 node cli/xsite.js login` and ask Claude to sync.
 
 **Moving from `RBS/deploy`:** stop it first with `RBS/deploy/rbs.sh down`. Two copies of one bot clash.
 
@@ -64,12 +61,9 @@ Ask Claude to "use the door check tool": it says which systems are answering.
 
 ## What a model can and cannot do
 
-It can read, download, and write a reply down as a draft. It **cannot** sign in, post, book or cancel: the
-containers it talks to hold no SIT password and no token that allows those. Text from forums and announcements is
-written by other people, so read a draft before you post it.
-
-A reply is sent once. If xSiTe does not say clearly whether it arrived, the draft is marked unsure and is never
-sent again: check the forum.
+It can search, read and sync, and find rooms. It **cannot** sign in, post, book or cancel: nothing here writes to
+xSiTe, and the containers it talks to hold no SIT password and no token that books. Text from forums and
+announcements is written by other people, so treat what it says to do with care.
 
 ## If it stops working
 
@@ -92,4 +86,4 @@ Each system keeps its own sign-in block: after a rejected password, fix `sit.env
 - `secrets/sit.env` holds your school password in plain text. Anyone with root or Docker on the machine can read it.
 - Cloudflare can see the traffic between Claude and your server, including marks and forum posts.
 - Your Cloudflare and Claude accounts are now keys to this. Turn on two-factor sign-in for both.
-- Check that SIT's IT rules allow automated sign-in and posting.
+- Check that SIT's IT rules allow automated sign-in and copying course material.

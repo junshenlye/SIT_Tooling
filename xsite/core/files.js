@@ -1,28 +1,16 @@
 // The text inside a downloaded file, so that a model can read it.
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { XsiteError } from './config.js';
+import { plain, write } from './text.js';
 
-export const PART = 30_000;
+export const PART = 8_000; // What one opening returns, so a long file does not fill a model's context.
 const MAX_BYTES = 100 * 1024 * 1024;
-const PLAIN = new Set(['.txt', '.md', '.csv', '.json', '.py', '.js', '.java', '.c', '.h', '.cpp', '.sql', '.html',
+const PLAIN = new Set(['.txt', '.md', '.csv', '.json', '.py', '.js', '.java', '.c', '.h', '.cpp', '.sql',
   '.xml', '.yml', '.yaml', '.sh', '.ipynb']);
 
 export const listFiles = async folder => (await readdir(join(folder, 'files')).catch(() => []))
   .filter(name => !name.startsWith('.')).sort();
-
-// Only a name that is in the list is opened, so a path cannot reach anything else.
-export async function filePath(folder, name) {
-  const all = await listFiles(folder);
-  const wanted = String(name ?? '').toLowerCase();
-  const exact = all.filter(entry => entry.toLowerCase() === wanted);
-  const found = exact.length ? exact : all.filter(entry => wanted && entry.toLowerCase().includes(wanted));
-  if (found.length !== 1) {
-    throw new XsiteError(found.length ? 'SEVERAL_FILES' : 'NO_SUCH_FILE',
-      `${found.length ? 'Several files match' : 'No file matches'}. Files: ${(found.length ? found : all).join(', ') || 'none downloaded'}`);
-  }
-  return { name: found[0], path: join(folder, 'files', found[0]) };
-}
 
 const xml = value => value.replace(/<\/(w:p|a:p)>/g, '\n').replace(/<w:tab\b[^>]*\/>/g, '\t')
   .replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
@@ -30,6 +18,7 @@ const xml = value => value.replace(/<\/(w:p|a:p)>/g, '\n').replace(/<w:tab\b[^>]
 
 async function extract(name, bytes) {
   const type = extname(name).toLowerCase();
+  if (type === '.html' || type === '.htm') return plain({ Html: bytes.toString('utf8') });
   if (PLAIN.has(type)) return bytes.toString('utf8');
   if (type === '.pdf') {
     const { extractText } = await import('unpdf');
@@ -55,18 +44,36 @@ async function extract(name, bytes) {
   throw new XsiteError('UNREADABLE_FILE', `Text cannot be taken from a ${type || 'nameless'} file.`);
 }
 
-export async function readText(folder, wanted, offset = 0) {
-  const { name, path } = await filePath(folder, wanted);
-  if ((await stat(path)).size > MAX_BYTES) throw new XsiteError('UNREADABLE_FILE', 'That file is too large to read.');
+// The whole text of a file, worked out once and kept beside it.
+export async function textOf(folder, name) {
+  const source = join(folder, 'files', name);
+  const kept = join(folder, 'files', '.text', `${name}.txt`);
+  const info = await stat(source);
+  const before = await stat(kept).catch(() => null);
+  if (before && before.mtimeMs >= info.mtimeMs) return readFile(kept, 'utf8');
+  if (info.size > MAX_BYTES) throw new XsiteError('UNREADABLE_FILE', 'That file is too large to read.');
   let text;
   try {
-    text = await extract(name, await readFile(path));
+    text = await extract(name, await readFile(source));
   } catch (error) {
     if (error instanceof XsiteError) throw error;
     throw new XsiteError('UNREADABLE_FILE', `${name} could not be read. It may be damaged or protected.`);
   }
-  const part = text.slice(offset, offset + PART);
-  const left = text.length - offset - part.length;
-  return `# ${name}\n\n${part || 'No text found: it may be scanned pictures.'}` +
-    (left > 0 ? `\n\n[${left} characters more: ask again with offset ${offset + PART}]` : '');
+  await mkdir(join(folder, 'files', '.text'), { recursive: true, mode: 0o700 });
+  await write(kept, text);
+  return text;
+}
+
+// Pages or slides where the file has them, else pieces small enough to show one at a time.
+export function pieces(text) {
+  const parts = text.split(/^--- (page|slide) (\d+) ---$/m);
+  if (parts.length > 1) {
+    const found = [];
+    for (let at = 1; at < parts.length; at += 3) {
+      found.push({ kind: parts[at], number: Number(parts[at + 1]), text: parts[at + 2].trim() });
+    }
+    return found;
+  }
+  return (text.match(/[\s\S]{1,2000}(?=\n|$)|[\s\S]{1,2000}/g) ?? []).map((piece, at) =>
+    ({ kind: 'part', number: at + 1, text: piece.trim() })).filter(piece => piece.text);
 }
