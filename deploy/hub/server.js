@@ -98,6 +98,7 @@ export function createHub({ verify, upstreams }) {
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
+    if (!process.env.OWNER_EMAIL?.trim()) throw new Error('OWNER_EMAIL must be set: the hub serves one person.');
     const verify = accessVerifier({ teamDomain: process.env.TEAM_DOMAIN, audience: process.env.ACCESS_AUD,
       ownerEmail: process.env.OWNER_EMAIL });
     const upstreams = parseUpstreams(process.env.UPSTREAMS);

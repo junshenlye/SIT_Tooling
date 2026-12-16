@@ -66,8 +66,8 @@ address **before** adding the route:
    `https://claude.ai/api/mcp/auth_callback`.
 3. Put the application's **AUD tag** and your team address in `secrets/access.env`, the tunnel token in
    `secrets/tunnel.env`.
-   Put your email in `OWNER_EMAIL` in the same file: the hub then refuses anyone else, even if the Access rule
-   is changed by mistake.
+   Put your email in `OWNER_EMAIL` in the same file (required): the hub refuses anyone else, even if the Access
+   rule is changed by mistake.
 4. In claude.ai: **Settings > Connectors > Add custom connector**, `https://<your address>/mcp`.
 
 Ask Claude to "use the door check tool": it says which systems are answering.
