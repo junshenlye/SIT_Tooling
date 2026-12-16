@@ -1,5 +1,6 @@
 // What can be booked. Discussion rooms are the original and the default; the rest were read from RBS
-// on 16 Dec 2026 as the facilities a student account may book. `npm run probe` shows them again.
+// on 16 Dec 2026 as the facilities a student account may book. Labs are left out: RBS asks for a purpose
+// category to book one, which is not supported. `npm run probe` shows the names again.
 import { RbsError } from './config.js';
 
 const SPORTS = 'Sports & Recreational';
@@ -19,14 +20,10 @@ export const KINDS = {
   multipurpose: kind('m', '🏀', 'Multi-purpose court or hall', 'spaces', SPORTS, 'Multi-Purpose', PLAY, { notice: true, group: 'sports' }),
   darts: kind('d', '🎯', 'Darts room', 'rooms', SPORTS, 'Darts', PLAY, { notice: true, group: 'sports' }),
   dance: kind('a', '💃', 'Dance studio', 'studios', 'Performing Arts Studios', '', PLAY, { notice: true }),
-  ict: kind('i', '💻', 'ICT lab', 'labs', 'ICT Laboratory', '', STUDY, { notice: true, group: 'labs' }),
-  bcd: kind('c', '🏗️', 'BCD lab', 'labs', 'BCD Laboratory', '', STUDY, { notice: true, group: 'labs' }),
-  hss: kind('h', '🩺', 'HSS lab', 'labs', 'HSS Laboratory', '', STUDY, { notice: true, group: 'labs' }),
 };
 
 export const GROUPS = {
   sports: { emoji: '🏅', label: 'Sports & recreation' },
-  labs: { emoji: '🧪', label: 'Labs' },
 };
 
 export function kindOf(name = 'room') {

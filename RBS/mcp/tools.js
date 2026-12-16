@@ -13,7 +13,7 @@ export function createMcpServer({ remote = false } = {}) {
   const date = z.string().describe('YYYY-MM-DD, Singapore');
   const time = z.string().describe('HH:MM, on the hour or half hour');
   const kind = z.enum(Object.keys(KINDS)).optional()
-    .describe('What to book. Leave out for discussion rooms. Sports, dance and labs need days of notice');
+    .describe('What to book. Leave out for discussion rooms. Sports and dance need days of notice');
   const window = { date, from: time, to: time, kind };
   const search = { ...window, duration: z.number().int().optional().describe('Minimum free minutes'),
     capacity: z.number().int().optional(), buildings: z.array(z.string()).max(32).optional() };

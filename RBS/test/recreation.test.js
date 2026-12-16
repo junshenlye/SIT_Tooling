@@ -108,7 +108,7 @@ test('/book offers every kind of facility without touching RBS', async () => {
   const bot = setup();
   await bot.say('/book');
   assert.deepEqual(bot.buttons().map(entry => entry.text),
-    ['📚 Discussion room', '📖 Library room', '💃 Dance studio', '🏅 Sports & recreation', '🧪 Labs', 'My bookings']);
+    ['📚 Discussion room', '📖 Library room', '💃 Dance studio', '🏅 Sports & recreation', 'My bookings']);
   await bot.press('🏅 Sports & recreation');
   assert.deepEqual(bot.buttons().map(entry => entry.text),
     ['🏸 Badminton', '🎱 Pool table', '🎾 Tennis', '🏀 Multi-purpose court or hall', '🎯 Darts room', '« Menu']);

@@ -41,14 +41,14 @@ RBS could still refuse at the final booking step, which has not been observed.
 
 ## Other facilities
 
-Sports, the dance studio, library rooms and labs use the same flow (see `shared/kinds.js`), with these differences:
+Sports, the dance studio and library rooms use the same flow (see `shared/kinds.js`), with these differences:
 
 - A day opens straight on the facilities, with no building step.
 - The lone half-hour rule is for discussion rooms and is not applied.
 - For kinds that need notice, the days offered start at the first day RBS will take a booking. That day is not
   calculated here: `core/earliest.js` asks RBS's rule check about each coming day until it stops refusing.
 - My bookings also lists what is waiting for approval.
-- Equipment is not included.
+- Equipment is not included. Neither are labs: RBS asks for a purpose category at their confirmation step.
 
 ### Seen on real RBS (16 Dec 2026, a Wednesday)
 
