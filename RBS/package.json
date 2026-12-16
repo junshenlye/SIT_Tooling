@@ -15,7 +15,8 @@
     "start": "node server/main.js",
     "test": "node --test --test-timeout=60000 test/*.test.js",
     "telegram": "node telegram/main.js",
-    "verify": "node scripts/verify.js"
+    "verify": "node scripts/verify.js",
+    "probe": "node core/probe.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

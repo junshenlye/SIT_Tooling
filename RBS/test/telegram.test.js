@@ -61,7 +61,7 @@ test('retired commands just show the day picker, without touching RBS', async ()
   const bot = setup();
   for (const command of ['/start', '/day', '/find', '/now']) {
     await bot.say(command);
-    assert.match(bot.last().text, /Which day/);
+    assert.match(bot.last().text, /What do you want to book/);
   }
   assert.equal(bot.calls.length, 0);
 });
@@ -76,7 +76,7 @@ test('ticking half hours then Confirm asks RBS, and books nothing', async () => 
     assert.ok(buttons.every(entry => Buffer.byteLength(entry.callback_data ?? '') <= 64));
     await bot.tap(choice.callback_data, photo);
   };
-  await bot.say('/day');
+  await bot.say('/room');
   await press('Sun 6 Dec');
   await press('E6', [{}]);
   const picture = bot.sent.findLast(entry => entry.method === 'sendPhoto');
@@ -235,19 +235,21 @@ test('tapping the same menu twice is not an error', async () => {
 });
 
 test('a late answer does not replace the screen the user moved to', async () => {
-  let release;
-  const bot = setup(() => new Promise(resolve => { release = resolve; }));
+  const waiting = [];
+  const release = value => waiting.forEach(resolve => resolve(value));
+  const bot = setup(() => new Promise(resolve => { waiting.push(resolve); }));
   const first = bot.tap('my');
   await new Promise(resolve => setImmediate(resolve));
   await bot.tap('menu');
   release({ bookings: [] });
   await first;
-  assert.match(bot.last().text, /Which day/);
+  assert.match(bot.last().text, /What do you want to book/);
 });
 
 test('a command sent during a search leaves no "Checking RBS" message behind', async () => {
-  let release;
-  const bot = setup(() => new Promise(resolve => { release = resolve; }));
+  const waiting = [];
+  const release = value => waiting.forEach(resolve => resolve(value));
+  const bot = setup(() => new Promise(resolve => { waiting.push(resolve); }));
   const first = bot.say('/bookings');
   await new Promise(resolve => setImmediate(resolve));
   await bot.say('/day');
@@ -275,7 +277,7 @@ test('cancelling takes a Cancel tap and a Yes tap, and one Yes cancels once', as
     { status: 'cancelled', state: 'Cancelled With Penalty' });
   await bot.say('/bookings');
   assert.doesNotMatch(bot.last().text, /secret purpose|BKG/);
-  assert.deepEqual(bot.buttons().map(b => b.text), ['✖ Cancel 05 Dec 16:00 DR303', '« Days']);
+  assert.deepEqual(bot.buttons().map(b => b.text), ['✖ Cancel 05 Dec 16:00 DR303', '« Menu']);
   await bot.tap(bot.buttons()[0].callback_data);
   assert.match(bot.last().text, /Cancel this booking on RBS\?/);
   assert.equal(bot.calls.filter(([route]) => route === 'cancel').length, 0);

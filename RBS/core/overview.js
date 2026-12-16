@@ -15,11 +15,11 @@ const CELL = {
 export async function readOverview(page, query) {
   const search = await searchRooms(page, query);
   let rows = search.rooms.filter(usable);
-  const buildings = [...new Set(rows.map(row => describe(row).building))].sort();
+  const buildings = [...new Set(rows.map(row => describe(row, query.kind).building))].sort();
   // Reading schedules is the slow part, so a caller showing one building at a time reads only that one.
   if (query.only !== undefined) {
     const building = buildings.includes(query.only) ? query.only : buildings[0];
-    rows = rows.filter(row => describe(row).building === building);
+    rows = rows.filter(row => describe(row, query.kind).building === building);
   }
   const schedules = await readSchedules(page, rows, query);
   const starts = [];
@@ -28,14 +28,18 @@ export async function readOverview(page, query) {
     const read = new Map(toSlots(schedules.get(row.RSRC_ID) ?? [], query.from, query.to)
       .map(slot => [slot.from, slot.status]));
     // A half hour that was not read is "unknown", never free.
-    return { ...describe(row), cells: starts.map(start => CELL[read.get(start)] ?? 'unknown') };
+    // Courts and tables list only their opening hours: before the first and after the last is closed.
+    const listed = [...read.keys()].sort();
+    const outside = start => query.kind && listed.length && (start < listed[0] || start > listed.at(-1));
+    return { ...describe(row, query.kind),
+      cells: starts.map(start => outside(start) ? 'closed' : CELL[read.get(start)] ?? 'unknown') };
   }).sort((a, b) => a.room.localeCompare(b.room));
   const cells = rooms.flatMap(room => room.cells);
   const status = !cells.some(cell => cell !== 'unknown') ? 'unverified' :
     cells.includes('unknown') || search.truncated ? 'partial' : 'complete';
   // The allowance is yours, not the room's, so one room is enough to read it.
   const credits = rows.length ? await readCredits(page, rows[0], query) : undefined;
-  return { status, date: query.date, from: query.from, to: query.to, timezone: TIMEZONE, starts, rooms, buildings,
+  return { status, ...(query.kind && { kind: query.kind }), date: query.date, from: query.from, to: query.to, timezone: TIMEZONE, starts, rooms, buildings,
     ...(credits !== undefined && { credits_minutes: credits }),
     truncated: search.truncated, checked_at: new Date().toISOString() };
 }
@@ -44,7 +48,7 @@ const escape = value => String(value).replace(/[&<>"]/g, character => `&#${chara
 
 // One building per picture: large enough to read on a phone without zooming.
 // Without a building, every one is drawn in one tall picture, a section each.
-export function overviewHtml({ date, status, starts, rooms, checked_at: checkedAt }, building) {
+export function overviewHtml({ date, kind, status, starts, rooms, checked_at: checkedAt }, building) {
   const time = new Intl.DateTimeFormat('en-GB', { timeZone: TIMEZONE, hour: '2-digit', minute: '2-digit' })
     .format(new Date(checkedAt));
   const day = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
@@ -75,7 +79,7 @@ export function overviewHtml({ date, status, starts, rooms, checked_at: checkedA
       background: #fff; color: #16181d; }
     h1 { font-size: 40px; margin: 0 0 14px; } h2 { font-size: 30px; margin: 30px 0 10px; } p { margin: 0 0 22px; color: #6b7280; }
     table { width: 100%; table-layout: fixed; border-collapse: collapse; }
-    col.name { width: 170px; } th { font-size: 20px; font-weight: 500; text-align: left; color: #6b7280;
+    col.name { width: ${kind ? 300 : 170}px; } th { font-size: 20px; font-weight: 500; text-align: left; color: #6b7280;
       padding: 0 0 8px 3px; }
     td { padding: 3px 1px; } td.hour { padding-left: 4px; }
     td.name { padding: 0; font-weight: 600; white-space: nowrap; overflow: hidden; font-size: 23px; }

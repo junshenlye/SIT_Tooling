@@ -2,6 +2,7 @@
 // showing the confirmation box. Nothing is reserved or saved.
 import { RbsError } from '../shared/config.js';
 import { leavesLoneGap } from '../shared/gap.js';
+import { kindOf } from '../shared/kinds.js';
 import { post, searchRooms } from './portal.js';
 import { describe, usable } from './rooms.js';
 import { clock, minutes, portalDate } from '../shared/time.js';
@@ -90,10 +91,10 @@ export async function prepare(page, query) {
   const date = portalDate(query.date);
   const rows = await slotRows(page, room, query);
   if (!Array.isArray(rows) || !rows.length) throw new RbsError('UNVERIFIED', 'RBS returned no slots for that room.');
-  const head = { ...describe(room), date: query.date, slots: query.slots, checked_at: new Date().toISOString() };
+  const head = { ...describe(room, query.kind), date: query.date, slots: query.slots, checked_at: new Date().toISOString() };
   const list = slotList(rows, query.slots);
   if (!list) return { head, room, verdict: { verdict: 'refused', reason: 'taken' } };
-  if (strandsHalfHour(rows, query.slots)) return { head, room, verdict: { verdict: 'refused', reason: 'lone_gap' } };
+  if (kindOf(query.kind).gapRule && strandsHalfHour(rows, query.slots)) return { head, room, verdict: { verdict: 'refused', reason: 'lone_gap' } };
   const last = rows.at(-1);
   const credits = creditsLeft(rows);
   if (credits !== undefined) head.credits_minutes = credits;

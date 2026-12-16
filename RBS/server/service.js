@@ -60,6 +60,7 @@ export function createService({ session, queue = createQueue(), cacheMs = 30_000
     find,
     schedule: input => cached('schedule', input),
     overview: input => cached('overview', input),
+    earliest: input => cached('earliest', input),
     // Never cached: it answers about this moment.
     async check(input) {
       const { task } = actions.check(input);

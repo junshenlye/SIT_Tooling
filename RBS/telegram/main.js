@@ -49,8 +49,13 @@ try {
   await telegram('deleteWebhook', { drop_pending_updates: true });
   // Replaces the whole command list, so retired commands disappear from the menu.
   await telegram('setMyCommands', { commands: [
-    { command: 'day', description: 'Find a free discussion room' },
-    { command: 'bookings', description: 'My upcoming bookings' },
+    { command: 'book', description: 'Book a room, court or table' },
+    { command: 'room', description: 'Free discussion rooms' },
+    { command: 'badminton', description: 'Free badminton courts' },
+    { command: 'pool', description: 'Free pool tables' },
+    { command: 'tennis', description: 'Free tennis courts' },
+    { command: 'sports', description: 'All sports and recreation' },
+    { command: 'booking', description: 'My upcoming bookings' },
   ] });
   const { username } = await telegram('getMe', {});
   console.error(`Telegram bot running. Message @${username} in a private chat.`);
