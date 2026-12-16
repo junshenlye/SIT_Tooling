@@ -26,6 +26,6 @@ export function createMcpHttpServer() {
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.RBS_MCP_PORT || 8080);
-  createMcpHttpServer().listen(port, '0.0.0.0', () => console.error(`RBS MCP on ${port}`));
+  createMcpHttpServer().listen(port, process.env.RBS_MCP_HOST || '0.0.0.0', () => console.error(`RBS MCP on ${port}`));
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(0));
 }

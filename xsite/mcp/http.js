@@ -27,6 +27,6 @@ export function createMcpHttpServer(api) {
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.XSITE_MCP_PORT || 8080);
-  createMcpHttpServer(await connect()).listen(port, '0.0.0.0', () => console.error(`xSiTe MCP on ${port}`));
+  createMcpHttpServer(await connect()).listen(port, process.env.XSITE_MCP_HOST || '0.0.0.0', () => console.error(`xSiTe MCP on ${port}`));
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(0));
 }
