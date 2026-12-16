@@ -1,6 +1,6 @@
 # RBS agent guide
 
-Scope: SIT discussion rooms only. The only changes to RBS are booking and cancelling, from the Telegram bot or MCP.
+Scope: SIT discussion rooms, plus badminton courts and pool tables (`kind`, see `shared/kinds.js`). The only changes to RBS are booking and cancelling, from the Telegram bot or MCP.
 
 Using the tools:
 - Dates `YYYY-MM-DD`, Singapore time, on the hour or half hour.

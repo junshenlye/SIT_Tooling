@@ -11,7 +11,8 @@ One rule: quick things are buttons, complex things go to the agent.
 | My bookings | 1 | `My bookings` |
 | Cancel one | 3 | `My bookings` -> `Cancel ...` -> `Yes, cancel it` |
 
-Commands: `/day` and `/bookings`. Anything else shows the day picker. No step needs typing or a model.
+Commands: `/book` (choose what), `/room`, `/badminton`, `/pool` and `/booking` (your bookings). Anything else
+shows the menu. Choosing what to book is one tap before the day. No step needs typing or a model.
 
 - One picture per building, one row per room, one cell per half hour from 07:00 to 22:00. Green is free,
   red is booked, grey is closed, yellow could not be read.
@@ -37,6 +38,19 @@ The check also has answers for a gap between bookings, notice period, maximum nu
 and safety certificate. It accepted a lone 30-minute gap, so **the server refuses that itself**, for the bot
 and the agent alike. The start and end of the day, and closed half hours, do not count as the other side of a gap.
 RBS could still refuse at the final booking step, which has not been observed.
+
+## Recreation
+
+Badminton courts and pool tables use the same flow, with these differences:
+
+- 21 days are offered, because these usually need some working days of notice. RBS's rule check decides how many.
+- A day opens straight on the courts or tables, with no building step.
+- The lone half-hour rule is for discussion rooms and is not applied.
+
+**Not yet tried against real RBS.** The resource type and search words in `shared/kinds.js` are guesses. Once
+sign-in works, `npm run probe` prints what RBS calls them (read-only); override with `RBS_BADMINTON_TYPE`,
+`RBS_BADMINTON_SEARCH`, `RBS_POOL_TYPE`, `RBS_POOL_SEARCH`. A recreation booking may also appear in a different
+dashboard list, in which case the bot says it could not confirm the booking.
 
 ## Laptop
 

@@ -5,6 +5,7 @@ import { wasNotSent } from '../client/index.js';
 import { overlaps } from '../shared/rows.js';
 import { RbsError } from '../shared/config.js';
 import { clock, minutes } from '../shared/time.js';
+import { kindOf, withKind } from '../shared/kinds.js';
 
 export const MAX_ITEMS = 20;
 const PLAN_MS = 15 * 60_000;
@@ -19,7 +20,7 @@ const weekday = date => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][utc(da
 const weekOf = date => new Date(utc(date) - ((utc(date).getUTCDay() + 6) % 7) * 86_400_000).toISOString().slice(0, 10);
 
 export const line = item => `${weekday(item.date)} ${item.date} ${item.from}-${item.to} ${item.room} ` +
-  `(${item.attendees} people, ${item.purpose})`;
+  `(${withKind(item.kind).kind ? `${kindOf(item.kind).label}, ` : ''}${item.attendees} people, ${item.purpose})`;
 
 function halfHours(from, to) {
   const valid = [from, to].every(time => /^(?:[01]\d|2[0-3]):(?:00|30)$/.test(time)) && from < to;
@@ -32,7 +33,7 @@ function clash(item, room, accepted) {
   for (const other of accepted) {
     if (other.date !== item.date) continue;
     if (item.from < other.to && other.from < item.to) return 'overlaps_in_plan';
-    if (room.toUpperCase() === other.room.toUpperCase() &&
+    if (kindOf(item.kind).gapRule && room.toUpperCase() === other.room.toUpperCase() &&
       (minutes(item.from) - minutes(other.to) === 30 || minutes(other.from) - minutes(item.to) === 30)) {
       return 'lone_gap';
     }
@@ -62,7 +63,7 @@ export function createPlanner({ rbs, now = Date.now }) {
         if (early) { tried.push({ room, reason: early }); continue; }
         let answer;
         try {
-          answer = await rbs('check', { room, date, slots });
+          answer = await rbs('check', { room, date, slots, ...withKind(item.kind) });
         } catch (error) {
           if (!ROOM_ONLY(error)) throw error;
           tried.push({ room, reason: error.code, message: error.message });
@@ -73,9 +74,11 @@ export function createPlanner({ rbs, now = Date.now }) {
           tried.push({ room, reason: answer.verdict !== 'ok' ? answer.reason ?? 'unknown' : 'capacity' });
           continue;
         }
+        // Each kind is counted on its own; RBS reports the allowance that applies.
         const week = weekOf(date);
-        const used = weeks.get(week) ?? { week_of: week, allowance_minutes: answer.credits_minutes, planned_minutes: 0 };
-        weeks.set(week, used);
+        const key = week + (withKind(item.kind).kind ?? '');
+        const used = weeks.get(key) ?? { week_of: week, ...withKind(item.kind), allowance_minutes: answer.credits_minutes, planned_minutes: 0 };
+        weeks.set(key, used);
         const length = slots.length * 30;
         if (used.planned_minutes + length > (used.allowance_minutes ?? Infinity)) {
           tried.push({ room, reason: 'over_weekly_allowance' });
@@ -83,7 +86,7 @@ export function createPlanner({ rbs, now = Date.now }) {
         }
         used.planned_minutes += length;
         chosen = { date, from, to, room: answer.room ?? room.toUpperCase(), slots,
-          attendees: item.attendees, purpose: item.purpose };
+          attendees: item.attendees, purpose: item.purpose, ...withKind(item.kind) };
         break;
       }
       if (chosen) {
@@ -112,8 +115,8 @@ export function createPlanner({ rbs, now = Date.now }) {
       throw new RbsError('PLAN_MISMATCH', 'Pass the will_book lines of that plan exactly, all of them, in order.');
     }
     plans.delete(id); // One attempt per plan, whatever happens.
-    return each(plan.items, line, async ({ date, room, slots, attendees, purpose }) => {
-      const answer = await rbs('book', { room, date, slots, attendees, purpose });
+    return each(plan.items, line, async ({ date, room, slots, attendees, purpose, kind }) => {
+      const answer = await rbs('book', { room, date, slots, attendees, purpose, ...withKind(kind) });
       return { status: answer.status, reason: answer.reason };
     }, { progress, signal });
   }

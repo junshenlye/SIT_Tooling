@@ -1,11 +1,12 @@
 import { RbsError } from '../shared/config.js';
 import { readSchedules, searchRooms } from './portal.js';
+import { kindOf, withKind } from '../shared/kinds.js';
 import { freeWindows, toSlots } from './slots.js';
 import { minutes, TIMEZONE, validateWindow } from '../shared/time.js';
 
 const text = value => String(value ?? '').trim();
 
-export function findQuery({ date, from, to, duration, capacity = 0, buildings }, now) {
+export function findQuery({ date, from, to, duration, capacity = 0, buildings, kind }, now) {
   validateWindow({ date, from, to }, now);
   const span = minutes(to) - minutes(from);
   const length = duration ?? span;
@@ -16,12 +17,14 @@ export function findQuery({ date, from, to, duration, capacity = 0, buildings },
   if (buildings !== undefined && (!Array.isArray(buildings) || buildings.length > 32)) {
     throw new RbsError('INVALID_BUILDING', 'Give up to 32 building names.');
   }
-  return { date, from, to, duration: length, capacity, buildings: buildings?.map(text).filter(Boolean) };
+  return { date, from, to, duration: length, capacity, buildings: buildings?.map(text).filter(Boolean),
+    ...withKind(kind) };
 }
 
-export const describe = row => ({
+// Discussion room codes start with their building. Courts and tables are grouped under their kind.
+export const describe = (row, kind) => ({
   room: text(row.RSRC_NAME),
-  building: text(row.RSRC_NAME).split('-')[0],
+  building: kind && kind !== 'room' ? kindOf(kind).label : text(row.RSRC_NAME).split('-')[0],
   capacity: Number(row.CAPACITY) || null,
 });
 
@@ -43,7 +46,7 @@ export async function findRooms(page, query) {
     if (!slots.length) continue;
     read++;
     const free = freeWindows(slots, query.duration);
-    if (free.length) rooms.push({ ...describe(row), free });
+    if (free.length) rooms.push({ ...describe(row, query.kind), free });
   }
   rooms.sort((a, b) => a.free[0].from.localeCompare(b.free[0].from) || a.room.localeCompare(b.room));
   // Finding nothing to check is not the same as every room being taken.
@@ -62,6 +65,6 @@ export async function roomSchedule(page, query) {
   if (!usable(row)) throw new RbsError('ROOM_NOT_BOOKABLE', 'Your account cannot book that room.');
   const slots = toSlots((await readSchedules(page, [row], query)).get(row.RSRC_ID) ?? [], query.from, query.to);
   if (!slots.length) throw new RbsError('UNVERIFIED', 'RBS returned no schedule for that room.');
-  return { ...describe(row), date: query.date, from: query.from, to: query.to, timezone: TIMEZONE,
+  return { ...describe(row, query.kind), date: query.date, from: query.from, to: query.to, timezone: TIMEZONE,
     slots, checked_at: new Date().toISOString() };
 }

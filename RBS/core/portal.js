@@ -2,6 +2,7 @@
 import { ORIGIN, RbsError } from '../shared/config.js';
 import { portalDate } from '../shared/time.js';
 import { timed } from '../shared/timing.js';
+import { kindOf } from '../shared/kinds.js';
 
 export const SEARCH_CAP = 60;
 
@@ -74,8 +75,8 @@ function search(page, query, partition) {
   return list(page, '/SRB001/SearchSRB001List', {
     CapacityOperator: '', SingleCapacity: '', MinCapacity: '', MaxCapacity: '',
     campusID: partition.campusId ?? '', buildingID: partition.buildingId ?? '',
-    bookingstatus: 'All', BookingStatus: 'All', faciequip: 'facilities', Search: query.room ?? '',
-    ResourceType: 'Discussion Room', Location: '', LocationID: '',
+    bookingstatus: 'All', BookingStatus: 'All', faciequip: 'facilities', Search: query.room ?? kindOf(query.kind).search,
+    ResourceType: kindOf(query.kind).resourceType, Location: '', LocationID: '',
     SearchDate: portalDate(query.date), SearchStartTime: query.from, SearchEndTime: query.to,
   });
 }

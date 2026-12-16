@@ -1,16 +1,16 @@
-// Buttons only, no AI: day -> picture of a building -> room -> tick half hours -> confirm -> book.
+// Buttons only, no AI: what to book -> day -> picture of a building -> room -> tick half hours -> confirm -> book.
 // My bookings -> cancel. A button carries its step; only a final Book or Cancel button is forgotten on restart.
 import { ORIGIN, BOOKING_PATH, RbsError } from '../shared/config.js';
 import { wasNotSent } from '../client/index.js';
 import { leavesLoneGap } from '../shared/gap.js';
 import { level, shortNames } from '../shared/rooms.js';
 import { clock, minutes, TIMEZONE, today } from '../shared/time.js';
+import { KINDS, withKind } from '../shared/kinds.js';
 
 const FIRST = 7 * 60;
 const LAST = 22 * 60;
 const FRESH_MS = 2 * 60_000; // How long one reading of a day is reused while choosing.
 const OFFER_MS = 5 * 60_000; // How long a "Book" button stays usable.
-const PURPOSES = ['Study discussion', 'Project meeting']; // Preset: chat messages are stored by Telegram.
 const CANCEL_REASON = 'Plans changed'; // RBS requires one.
 const MAX_ROOMS = 90; // Telegram refuses a keyboard of more than about 100 buttons.
 
@@ -39,11 +39,18 @@ const spread = (buttons, width) => Array.from({ length: Math.ceil(buttons.length
   (_, row) => buttons.slice(row * width, (row + 1) * width));
 const button = (text, data) => ({ text, callback_data: data });
 const rbsLink = { text: 'Book in RBS', url: ORIGIN + BOOKING_PATH };
-const daysButton = button('« Days', 'menu');
+const daysButton = button('« Menu', 'menu');
+
+// A screen's date carries what is being booked: "2026-12-06" is a discussion room, "2026-12-06~b" badminton.
+const kindName = key => Object.keys(KINDS).find(name => KINDS[name].code === (key.split('~')[1] ?? '')) ?? 'room';
+const kindFor = key => KINDS[kindName(key)];
+const keyFor = (date, name) => KINDS[name].code ? `${date}~${KINDS[name].code}` : date;
+const iso = key => key.split('~')[0];
+const on = key => ({ date: iso(key), ...withKind(kindName(key)) });
 
 const dayLabel = date => new Intl.DateTimeFormat('en-GB', {
   weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC',
-}).format(new Date(`${date}T00:00:00Z`));
+}).format(new Date(`${iso(date)}T00:00:00Z`));
 
 // The ticked half hours are one number, bit 0 being 07:00, so a button can carry them.
 const slotBit = start => 2 ** ((minutes(start) - FIRST) / 30);
@@ -61,7 +68,7 @@ const REFUSED = {
   not_cancellable: () => 'RBS no longer lets that booking be cancelled.',
   page: () => 'RBS did not show that booking on its cancel page.',
   gap: value => `RBS requires a ${value ?? 'minimum'} gap between bookings.`,
-  notice: value => `This room cannot be booked within ${value ?? 'a few'} working day(s).`,
+  notice: value => `Too soon: RBS wants this booked at least ${value ?? 'a few'} working day(s) ahead. Pick a later day.`,
   max_bookings: () => 'You have reached the maximum number of bookings.',
   credits: () => 'You do not have enough booking credits.',
   sequence: () => 'RBS wants the half hours to be next to each other.',
@@ -101,7 +108,7 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     return id;
   }
 
-  const firstTime = date => date === today(now()) ? Math.max(FIRST, nextHalfHour(now())) : FIRST;
+  const firstTime = date => iso(date) === today(now()) ? Math.max(FIRST, nextHalfHour(now())) : FIRST;
   const fresh = (date, building) => {
     const reading = readings.get(`${date}|${building}`);
     return reading && now() - reading.at < FRESH_MS ? reading.result : undefined;
@@ -109,13 +116,22 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
   const forget = date => {
     for (const key of readings.keys()) if (key.startsWith(`${date}|`)) readings.delete(key);
   };
-  const buildingOf = code => code.split('-')[0];
+  const buildingOf = (date, code) => kindName(date) === 'room' ? code.split('-')[0] : kindFor(date).label;
+
+  // Telegram allows 64 bytes on a button, so a long court or table name travels as a short number.
+  const aliases = [];
+  const short = name => {
+    if (Buffer.byteLength(name) <= 32) return name;
+    if (!aliases.includes(name)) aliases.push(name);
+    return `#${aliases.indexOf(name)}`;
+  };
+  const long = code => code?.startsWith('#') ? aliases[code.slice(1)] ?? code : code;
 
   // A day is first read whole. Once that is old, only the building being looked at is read again.
   async function read(date, building) {
     const cached = fresh(date, building);
     if (cached) return cached;
-    const result = await rbs('overview', { date, from: clock(firstTime(date)), to: clock(LAST),
+    const result = await rbs('overview', { ...on(date), from: clock(firstTime(date)), to: clock(LAST),
       ...(building === EVERY ? { big: true } : { only: building }) });
     if (result.status !== 'unverified') {
       const entry = { result, at: now() };
@@ -128,15 +144,24 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
   // Start times still ahead at which this room is free.
   const freeStarts = (result, room) => result.starts.filter((start, i) =>
     room.cells[i] === 'free' && minutes(start) >= firstTime(result.date));
+  const dayData = date => `d|${date}`;
 
   function home() {
+    return { text: 'What do you want to book?',
+      rows: [...Object.entries(KINDS).map(([name, kind]) => [button(`${kind.emoji} ${kind.label}`, `m|${name}`)]),
+        [button('My bookings', 'my')]] };
+  }
+
+  function daysFor(name) {
+    const kind = KINDS[name];
     const first = Date.parse(`${today(now())}T00:00:00Z`);
-    const days = Array.from({ length: 7 }, (_, i) => new Date(first + i * 86_400_000).toISOString().slice(0, 10));
-    const buttons = days.map((date, i) => button(i ? dayLabel(date) : 'Today', `d|${date}`));
+    const days = Array.from({ length: kind.days }, (_, i) => new Date(first + i * 86_400_000).toISOString().slice(0, 10));
+    const buttons = days.map((date, i) => button(i ? dayLabel(date) : 'Today', dayData(keyFor(date, name))));
     // After the last slot, today is not worth a button.
     if (firstTime(days[0]) >= LAST) buttons.shift();
-    return { text: 'Find a discussion room. Which day?',
-      rows: [...spread(buttons, 3), [button('My bookings', 'my')]] };
+    const notice = name === 'room' ? [] : ['Recreation usually has to be booked some working days ahead.'];
+    return { text: [`${kind.emoji} ${kind.label}. Which day?`, ...notice].join('\n'),
+      rows: [...spread(buttons, 3), [daysButton, button('My bookings', 'my')]] };
   }
 
   // The picture of one building, with a button for each of its rooms that still has time.
@@ -156,12 +181,12 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     const names = shortNames(all);
     const free = open(building);
     const lines = [`${dayLabel(date)} · ${building}: ` +
-      (free.length ? `${free.length} of ${all.length} rooms have free time. Tap one.` : 'no free time.')];
+      (free.length ? `${free.length} of ${all.length} ${kindFor(date).noun} have free time. Tap one.` : 'no free time.')];
     if (result.status === 'partial') lines.push('Incomplete: some rooms or times could not be read.');
     lines.push(allowance(result));
     const tabs = buildings.length > 1 ? spread(buildings.map(name =>
       button(name === building ? `• ${name} •` : name, `d|${date}|${name}`)), 5) : [];
-    const rooms = free.slice(0, MAX_ROOMS).map(room => button(names[all.indexOf(room)], `r|${date}|${room.room}`));
+    const rooms = free.slice(0, MAX_ROOMS).map(room => button(names[all.indexOf(room)], `r|${date}|${short(room.room)}`));
     return {
       photo: Buffer.from(result.images[pictured.indexOf(building)].image, 'base64'),
       text: lines.join('\n'),
@@ -197,18 +222,18 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
 
   // Looks the room up in the reading; `gone` is the screen to show if it is no longer there.
   async function pick(date, code) {
-    const result = await read(date, buildingOf(code));
+    const result = await read(date, buildingOf(date, code));
     const room = result.rooms?.find(entry => entry.room === code);
     const gone = { text: 'That is no longer free, or could not be read.',
       rows: [[button('See the day', `d|${date}`), daysButton]] };
     return { result, room, starts: room ? freeStarts(result, room) : [], gone };
   }
 
-  const title = (room, date) => [
+  const title = (room, date) => (kindName(date) === 'room' ? [
     [room.building, level(room) && `Level ${level(room)}`, room.room.split('-').at(-1),
       `${room.capacity ?? '?'} seats`].filter(Boolean).join(' · '),
     room.room, dayLabel(date),
-  ].join('\n');
+  ] : [`${kindFor(date).emoji} ${room.room}`, dayLabel(date)]).join('\n');
 
   // Half hours work like RBS: the whole day, tap to tick, tap again to untick, then confirm.
   async function room(date, code, value) {
@@ -217,7 +242,7 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     // Anything ticked that is no longer free is dropped.
     const chosen = starts.filter(start => ticked(decode(value), start));
     const mask = chosen.reduce((sum, start) => sum + slotBit(start), 0);
-    const to = next => `r|${date}|${code}|${encode(next)}`;
+    const to = next => `r|${date}|${short(code)}|${encode(next)}`;
     // Every half hour still ahead is shown; only free ones can be ticked.
     const times = result.starts.map((start, i) => {
       if (minutes(start) < firstTime(date)) return undefined;
@@ -226,7 +251,7 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
       return button(`${{ taken: '✖', closed: '–' }[room.cells[i]] ?? '?'} ${start}`, 'x');
     }).filter(Boolean);
     const over = chosen.length * 30 > (result.credits_minutes ?? Infinity);
-    const stranded = leavesLoneGap(room.cells, result.starts.map(start => chosen.includes(start)));
+    const stranded = kindFor(date).gapRule && leavesLoneGap(room.cells, result.starts.map(start => chosen.includes(start)));
     const lines = [title(room, date), allowance(result), '',
       chosen.length ? `Selected: ${freeRanges(chosen)} (${duration(chosen.length)})` :
         'Tap each half hour you want, then Confirm.',
@@ -234,9 +259,9 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     if (stranded) lines.push(`❌ ${REFUSED.lone_gap()}`);
     if (over) lines.push('❌ More than your allowance. Untick some.');
     const confirm = chosen.length ? [[button('Clear', to(0)),
-      ...(over || stranded ? [] : [button(`Confirm ${duration(chosen.length)}`, `c|${date}|${code}|${encode(mask)}`)])]] : [];
+      ...(over || stranded ? [] : [button(`Confirm ${duration(chosen.length)}`, `c|${date}|${short(code)}|${encode(mask)}`)])]] : [];
     return { text: lines.join('\n'),
-      rows: [...spread(times, 4), ...confirm, [button('« Rooms', `d|${date}|${room.building}`), daysButton]] };
+      rows: [...spread(times, 4), ...confirm, [button('« Back', `d|${date}|${room.building}`), daysButton]] };
   }
 
   // Asks RBS itself whether the ticked half hours are allowed. Nothing is booked.
@@ -245,7 +270,7 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     const mask = decode(value);
     const chosen = result.starts?.filter(start => ticked(mask, start)) ?? [];
     if (!chosen.length || chosen.some(start => !starts.includes(start))) return gone;
-    const answer = await rbs('check', { room: code, date, slots: chosen });
+    const answer = await rbs('check', { room: code, ...on(date), slots: chosen });
     const lines = [title(room, date), `${freeRanges(chosen)} (${duration(chosen.length)})`, ''];
     // Booking handles one unbroken block, so that it can be found again in the bookings list.
     const oneBlock = chosen.every((start, i) => !i || minutes(start) === minutes(chosen[i - 1]) + 30);
@@ -257,9 +282,9 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     if (answer.credits_minutes !== undefined) lines.push(allowance(answer));
     // The reading no longer matches RBS, so the next screen reads again.
     if (['taken', 'credits', 'lone_gap'].includes(answer.reason)) forget(date);
-    const change = button('« Change times', `r|${date}|${code}|${value}`);
+    const change = button('« Change times', `r|${date}|${short(code)}|${value}`);
     const people = Array.from({ length: Math.min(room.capacity ?? 8, 8) }, (_, i) =>
-      button(String(i + 1), `p|${date}|${code}|${value}|${i + 1}`));
+      button(String(i + 1), `p|${date}|${short(code)}|${value}|${i + 1}`));
     return { text: lines.join('\n'), rows: [
       ...(bookable ? spread(people, 4) : answer.verdict === 'refused' ? [] : [[rbsLink]]),
       [change, daysButton]] };
@@ -275,8 +300,8 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     return {
       text: [title(room, date), `${freeRanges(chosen)} (${duration(chosen.length)})`, `${attendees} people`, '',
         'Book it? Tap the purpose. This makes a real booking.'].join('\n'),
-      rows: [...PURPOSES.map((purpose, i) => [button(`📌 Book · ${purpose}`, `b|${date}|${id}|${i}`)]),
-        [button('« Change times', `r|${date}|${code}|${value}`), daysButton]],
+      rows: [...kindFor(date).purposes.map((purpose, i) => [button(`📌 Book · ${purpose}`, `b|${date}|${id}|${i}`)]),
+        [button('« Change times', `r|${date}|${short(code)}|${value}`), daysButton]],
     };
   }
 
@@ -292,7 +317,7 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
 
   async function reserve(date, id, purpose) {
     const choice = take(id, 'book');
-    if (!choice || !PURPOSES[purpose]) {
+    if (!choice || !kindFor(date).purposes[purpose]) {
       return { text: 'That Book button was already used or has expired. Check My bookings, or choose the time again.',
         rows: done([]) };
     }
@@ -302,7 +327,7 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
       'Check My bookings before trying again. I will not retry.'].join('\n'), rows: done([[rbsLink]]) };
     let answer;
     try {
-      answer = await rbs('book', { room, date, slots, attendees, purpose: PURPOSES[purpose] });
+      answer = await rbs('book', { room, ...on(date), slots, attendees, purpose: kindFor(date).purposes[purpose] });
     } catch (error) {
       if (wasNotSent(error)) throw error;
       report(new Error(`Booking outcome unknown: ${error.code ?? error.name}`));
@@ -311,7 +336,7 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
       forget(date);
     }
     if (answer.status === 'booked') {
-      return { text: [...head, `✅ BOOKED (${answer.state}).`, `${attendees} people · ${PURPOSES[purpose]}`].join('\n'),
+      return { text: [...head, `✅ BOOKED (${answer.state}).`, `${attendees} people · ${kindFor(date).purposes[purpose]}`].join('\n'),
         rows: done([]) };
     }
     if (answer.status === 'refused') {
@@ -375,6 +400,10 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
   function route(data) {
     const [kind, date, ...args] = data.split('|');
     if (kind === 'my') return [true, bookings];
+    if (kind === 'm' && Object.hasOwn(KINDS, date ?? '')) return [false, () => daysFor(date)];
+    if (['r', 'c', 'p'].includes(kind)) args[0] = long(args[0]);
+    // Courts and tables are one group, so a day opens straight on them.
+    if (kind === 'd' && date && !args[0] && kindName(date) !== 'room') args[0] = kindFor(date).label;
     if (kind === 'u') {
       forget(date);
       return [true, () => args[0] === EVERY ? whole(date) : day(date, ...args)];
@@ -385,7 +414,7 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     const build = { d: day, r: room, c: confirm, p: review, b: reserve }[kind];
     // Confirm and Book always ask RBS, so they always wait.
     // A building's picture names its building; every other screen is for a room, whose code names it.
-    const building = kind === 'd' ? args[0] : kind === 'b' ? '' : buildingOf(args[0] ?? '');
+    const building = kind === 'd' ? args[0] : kind === 'b' ? '' : buildingOf(date ?? '', args[0] ?? '');
     return build && date ? [kind === 'c' || kind === 'b' || !fresh(date, building), () => build(date, ...args)] : [false, home];
   }
 
@@ -416,7 +445,8 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     const chat_id = message.chat.id;
     if (press) await telegram('answerCallbackQuery', { callback_query_id: press.id }).catch(() => {});
     const command = update.message?.text?.trim().split(/[\s@]/)[0];
-    const data = press?.data ?? (command === '/bookings' ? 'my' : 'menu');
+    const data = press?.data ?? ({ '/booking': 'my', '/bookings': 'my',
+      '/room': 'm|room', '/badminton': 'm|badminton', '/pool': 'm|pool' }[command] ?? 'menu');
     // A booked time on the picker: tapping it does nothing, and must not cancel what is loading.
     if (data === 'x') return;
     // The offer a tap acts on, if it books ("b|date|offer|purpose") or cancels ("z|offer").

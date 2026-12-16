@@ -9,8 +9,8 @@ import { format } from './format.js';
 
 const USAGE = `Usage:
   rbs login | logout | status
-  rbs find <date> <from> <to> [--duration MIN] [--capacity N] [--building E2,E6]
-  rbs room <code> <date> <from> <to>
+  rbs find <date> <from> <to> [--duration MIN] [--capacity N] [--building E2,E6] [--kind badminton|pool]
+  rbs room <code> <date> <from> <to> [--kind badminton|pool]
   rbs bookings [upcoming|pending|past]
   rbs plan <file.json>     up to 10 searches: {"items":[{"date","from","to",...}]}
   rbs unlock               run on the server machine, after fixing a blocked sign-in
@@ -20,7 +20,7 @@ try {
   const { values, positionals: [command, ...args] } = parseArgs({
     allowPositionals: true,
     options: {
-      duration: { type: 'string' }, capacity: { type: 'string' }, building: { type: 'string' },
+      duration: { type: 'string' }, capacity: { type: 'string' }, building: { type: 'string' }, kind: { type: 'string' },
       json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
     },
   });
@@ -35,8 +35,8 @@ try {
       return { status: 'unlocked', note: 'The next request may try your password again.' };
     }],
     find: [3, ([date, from, to]) => send('find', { date, from, to, duration: number(values.duration),
-      capacity: number(values.capacity), buildings: values.building?.split(',') })],
-    room: [4, ([room, date, from, to]) => send('schedule', { room, date, from, to })],
+      capacity: number(values.capacity), buildings: values.building?.split(','), kind: values.kind })],
+    room: [4, ([room, date, from, to]) => send('schedule', { room, date, from, to, kind: values.kind })],
     bookings: [0, ([filter]) => send('bookings', { filter })],
     plan: [1, async ([file]) => {
       let body;
