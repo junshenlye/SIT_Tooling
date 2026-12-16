@@ -235,8 +235,9 @@ test('tapping the same menu twice is not an error', async () => {
 });
 
 test('a late answer does not replace the screen the user moved to', async () => {
-  let release;
-  const bot = setup(() => new Promise(resolve => { release = resolve; }));
+  const waiting = [];
+  const release = value => waiting.forEach(resolve => resolve(value));
+  const bot = setup(() => new Promise(resolve => { waiting.push(resolve); }));
   const first = bot.tap('my');
   await new Promise(resolve => setImmediate(resolve));
   await bot.tap('menu');
@@ -246,8 +247,9 @@ test('a late answer does not replace the screen the user moved to', async () => 
 });
 
 test('a command sent during a search leaves no "Checking RBS" message behind', async () => {
-  let release;
-  const bot = setup(() => new Promise(resolve => { release = resolve; }));
+  const waiting = [];
+  const release = value => waiting.forEach(resolve => resolve(value));
+  const bot = setup(() => new Promise(resolve => { waiting.push(resolve); }));
   const first = bot.say('/bookings');
   await new Promise(resolve => setImmediate(resolve));
   await bot.say('/day');

@@ -11,7 +11,7 @@ One rule: quick things are buttons, complex things go to the agent.
 | My bookings | 1 | `My bookings` |
 | Cancel one | 3 | `My bookings` -> `Cancel ...` -> `Yes, cancel it` |
 
-Commands: `/book` (choose what), `/room`, `/badminton`, `/pool` and `/booking` (your bookings). Anything else
+Commands: `/book` (choose what), `/room`, `/badminton`, `/pool`, `/tennis`, `/sports` and `/booking` (your bookings). Anything else
 shows the menu. Choosing what to book is one tap before the day. No step needs typing or a model.
 
 - One picture per building, one row per room, one cell per half hour from 07:00 to 22:00. Green is free,
@@ -39,26 +39,27 @@ and safety certificate. It accepted a lone 30-minute gap, so **the server refuse
 and the agent alike. The start and end of the day, and closed half hours, do not count as the other side of a gap.
 RBS could still refuse at the final booking step, which has not been observed.
 
-## Recreation
+## Other facilities
 
-Badminton courts and pool tables use the same flow, with these differences:
+Sports, the dance studio, library rooms and labs use the same flow (see `shared/kinds.js`), with these differences:
 
-- 21 days are offered, because these usually need some working days of notice. RBS's rule check decides how many.
-- A day opens straight on the courts or tables, with no building step.
+- A day opens straight on the facilities, with no building step.
 - The lone half-hour rule is for discussion rooms and is not applied.
+- For kinds that need notice, the days offered start at the first day RBS will take a booking. That day is not
+  calculated here: `core/earliest.js` asks RBS's rule check about each coming day until it stops refusing.
+- My bookings also lists what is waiting for approval.
+- Equipment is not included.
 
-### Seen on real RBS (16 Dec 2026)
+### Seen on real RBS (16 Dec 2026, a Wednesday)
 
-- Both are in the resource type `Sports & Recreational`: `E5-04-002 Badminton Court 4` to `12` (4 people each) and
-  `E5-04-007 Cue Zone Pool 3`, `4`, `6`, `7`.
-- RBS lists badminton from 07:30 and pool from 08:00, both until 18:00. Other half hours are shown as closed.
-- The rule check refused anything under 3 working days ahead (`CheckMinBookingPeriod`, 3) and allowed later days.
-- The allowance read 120 minutes.
-- Both are flagged as needing approval. **No recreation booking has been saved yet**, so the confirmation step,
-  any purpose category it asks for, and which dashboard tab the booking lands in are still unobserved.
+- Sports and the dance studio refused bookings under 3 days' notice (`CheckMinBookingPeriod`, 3). Saturday 19th was
+  allowed, so this is not plainly "3 working days". Library and discussion rooms allowed the same day.
+- Badminton is listed from 07:30 and pool from 08:00, both until 18:00. Other half hours are shown as closed.
+- The recreation allowance read 120 minutes.
+- Sports facilities are flagged as needing approval. **No booking of these has been saved yet**, so which dashboard
+  list it lands in, and any purpose category, are still unobserved.
 
-`npm run probe` prints the facilities again; `RBS_BADMINTON_TYPE`, `RBS_BADMINTON_SEARCH`, `RBS_POOL_TYPE` and
-`RBS_POOL_SEARCH` override the names.
+`npm run probe` prints facility names again.
 
 ## Laptop
 
@@ -81,7 +82,7 @@ The agent session is separate from Telegram: you approve in that session, nothin
 
 Call the server API. Never open RBS yourself: the server's queue is the only lock.
 
-`POST /v1/{status,login,logout,find,schedule,overview,check,book,cancel,bookings,plan}` with `Authorization: Bearer <token>` and a JSON body.
+`POST /v1/{status,login,logout,find,schedule,overview,check,book,cancel,bookings,plan,earliest}` with `Authorization: Bearer <token>` and a JSON body.
 
 ## Failure screens
 

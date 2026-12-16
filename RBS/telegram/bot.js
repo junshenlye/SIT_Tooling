@@ -5,7 +5,8 @@ import { wasNotSent } from '../client/index.js';
 import { leavesLoneGap } from '../shared/gap.js';
 import { level, shortNames } from '../shared/rooms.js';
 import { clock, minutes, TIMEZONE, today } from '../shared/time.js';
-import { KINDS, withKind } from '../shared/kinds.js';
+import { createHash } from 'node:crypto';
+import { GROUPS, KINDS, withKind } from '../shared/kinds.js';
 
 const FIRST = 7 * 60;
 const LAST = 22 * 60;
@@ -119,13 +120,15 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
   const buildingOf = (date, code) => kindName(date) === 'room' ? code.split('-')[0] : kindFor(date).label;
 
   // Telegram allows 64 bytes on a button, so a long court or table name travels as a short number.
-  const aliases = [];
+  // The number comes from the name itself, so a button from before a restart can never mean another court.
+  const aliases = new Map();
   const short = name => {
     if (Buffer.byteLength(name) <= 32) return name;
-    if (!aliases.includes(name)) aliases.push(name);
-    return `#${aliases.indexOf(name)}`;
+    const id = `#${createHash('sha256').update(name).digest('hex').slice(0, 12)}`;
+    aliases.set(id, name);
+    return id;
   };
-  const long = code => code?.startsWith('#') ? aliases[code.slice(1)] ?? code : code;
+  const long = code => code?.startsWith('#') ? aliases.get(code) : code;
 
   // A day is first read whole. Once that is old, only the building being looked at is read again.
   async function read(date, building) {
@@ -147,20 +150,49 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
   const dayData = date => `d|${date}`;
 
   function home() {
+    const choice = ([name, kind]) => [button(`${kind.emoji} ${kind.label}`, `m|${name}`)];
+    const top = Object.entries(KINDS).filter(([, kind]) => !kind.group);
     return { text: 'What do you want to book?',
-      rows: [...Object.entries(KINDS).map(([name, kind]) => [button(`${kind.emoji} ${kind.label}`, `m|${name}`)]),
+      rows: [...top.map(choice),
+        ...Object.entries(GROUPS).map(([name, group]) => [button(`${group.emoji} ${group.label}`, `g|${name}`)]),
         [button('My bookings', 'my')]] };
   }
 
-  function daysFor(name) {
+  function groupMenu(name) {
+    const inside = Object.entries(KINDS).filter(([, kind]) => kind.group === name);
+    return { text: `${GROUPS[name].emoji} ${GROUPS[name].label}. Which one?`,
+      rows: [...inside.map(([id, kind]) => [button(`${kind.emoji} ${kind.label}`, `m|${id}`)]), [daysButton]] };
+  }
+
+  const firstDays = new Map(); // kind -> { today, result }. RBS is asked once a day per kind.
+  async function firstDay(name) {
+    if (!KINDS[name].notice) return { earliest: today(now()) };
+    const known = firstDays.get(name);
+    if (known?.today === today(now())) return known.result;
+    try {
+      const result = await rbs('earliest', withKind(name));
+      firstDays.set(name, { today: today(now()), result });
+      return result;
+    } catch (error) {
+      if (['LOGIN_BLOCKED', 'SERVER_UNREACHABLE'].includes(error.code)) throw error;
+      report(error);
+      return { unknown: true };
+    }
+  }
+
+  // Only days RBS will take a booking for are offered.
+  async function daysFor(name) {
     const kind = KINDS[name];
-    const first = Date.parse(`${today(now())}T00:00:00Z`);
+    const { earliest = today(now()), notice_days: notice, unknown } = await firstDay(name);
+    const first = Date.parse(`${earliest}T00:00:00Z`);
     const days = Array.from({ length: kind.days }, (_, i) => new Date(first + i * 86_400_000).toISOString().slice(0, 10));
-    const buttons = days.map((date, i) => button(i ? dayLabel(date) : 'Today', dayData(keyFor(date, name))));
+    const buttons = days.map(date => button(date === today(now()) ? 'Today' : dayLabel(date), dayData(keyFor(date, name))));
     // After the last slot, today is not worth a button.
-    if (firstTime(days[0]) >= LAST) buttons.shift();
-    const notice = name === 'room' ? [] : ['Book at least 3 working days ahead.'];
-    return { text: [`${kind.emoji} ${kind.label}. Which day?`, ...notice].join('\n'),
+    if (days[0] === today(now()) && firstTime(days[0]) >= LAST) buttons.shift();
+    const lines = [`${kind.emoji} ${kind.label}. Which day?`];
+    if (notice) lines.push(`RBS needs ${notice} days' notice for this. First day you can book: ${dayLabel(earliest)}.`);
+    if (unknown) lines.push('I could not check how much notice this needs, so RBS may refuse the nearest days.');
+    return { text: lines.join('\n'),
       rows: [...spread(buttons, 3), [daysButton, button('My bookings', 'my')]] };
   }
 
@@ -283,8 +315,9 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     // The reading no longer matches RBS, so the next screen reads again.
     if (['taken', 'credits', 'lone_gap'].includes(answer.reason)) forget(date);
     const change = button('« Change times', `r|${date}|${short(code)}|${value}`);
-    const people = Array.from({ length: Math.min(room.capacity ?? 8, 8) }, (_, i) =>
-      button(String(i + 1), `p|${date}|${short(code)}|${value}|${i + 1}`));
+    const most = room.capacity ?? 8;
+    const counts = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 30, 50, 100].filter(count => count <= most);
+    const people = counts.map(count => button(String(count), `p|${date}|${short(code)}|${value}|${count}`));
     return { text: lines.join('\n'), rows: [
       ...(bookable ? spread(people, 4) : answer.verdict === 'refused' ? [] : [[rbsLink]]),
       [change, daysButton]] };
@@ -347,11 +380,14 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
   }
 
   async function bookings() {
-    const result = await rbs('bookings', { filter: 'upcoming' });
+    // Courts, halls and labs need approval, and wait in their own list until they have it.
+    const [{ bookings: listed }, { bookings: waiting }] = await Promise.all(
+      ['upcoming', 'pending'].map(filter => rbs('bookings', { filter })));
+    const all = [...listed, ...waiting.filter(row => !listed.some(other => other.bookingId === row.bookingId))];
     // Purpose and booking numbers are left out: chat messages are stored by Telegram.
-    const lines = result.bookings.map(b => `${b.date} ${b.time}\n${b.room} (${b.status})`);
-    const cancels = result.bookings.filter(b => b.cancellable).slice(0, 20).map(b => {
-      const label = `${b.date.replace(/ \d{4}$/, '')} ${b.time.split('-')[0]} ${b.room.split('-').at(-1)}`;
+    const lines = all.map(b => `${b.date} ${b.time}\n${b.room} (${b.status})`);
+    const cancels = all.filter(b => b.cancellable).slice(0, 20).map(b => {
+      const label = `${b.date.replace(/ \d{4}$/, '')} ${b.time.split('-')[0]} ${shortNames([b])[0].replace(/^L\S+ /, '')}`;
       return [button(`✖ Cancel ${label}`,
         `k|${offer({ kind: 'ask', bookingId: b.bookingId, label: `${b.room}\n${b.date} ${b.time}` })}`)];
     });
@@ -400,8 +436,14 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
   function route(data) {
     const [kind, date, ...args] = data.split('|');
     if (kind === 'my') return [true, bookings];
-    if (kind === 'm' && Object.hasOwn(KINDS, date ?? '')) return [false, () => daysFor(date)];
-    if (['r', 'c', 'p'].includes(kind)) args[0] = long(args[0]);
+    if (kind === 'm' && Object.hasOwn(KINDS, date ?? '')) {
+      return [KINDS[date].notice && firstDays.get(date)?.today !== today(now()), () => daysFor(date)];
+    }
+    if (kind === 'g' && Object.hasOwn(GROUPS, date ?? '')) return [false, () => groupMenu(date)];
+    if (['r', 'c', 'p'].includes(kind)) {
+      args[0] = long(args[0]);
+      if (!args[0]) return [false, home];
+    }
     // Courts and tables are one group, so a day opens straight on them.
     if (kind === 'd' && date && !args[0] && kindName(date) !== 'room') args[0] = kindFor(date).label;
     if (kind === 'u') {
@@ -446,7 +488,8 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     if (press) await telegram('answerCallbackQuery', { callback_query_id: press.id }).catch(() => {});
     const command = update.message?.text?.trim().split(/[\s@]/)[0];
     const data = press?.data ?? ({ '/booking': 'my', '/bookings': 'my',
-      '/room': 'm|room', '/badminton': 'm|badminton', '/pool': 'm|pool' }[command] ?? 'menu');
+      '/room': 'm|room', '/badminton': 'm|badminton', '/pool': 'm|pool', '/tennis': 'm|tennis',
+      '/sports': 'g|sports' }[command] ?? 'menu');
     // A booked time on the picker: tapping it does nothing, and must not cancel what is loading.
     if (data === 'x') return;
     // The offer a tap acts on, if it books ("b|date|offer|purpose") or cancels ("z|offer").

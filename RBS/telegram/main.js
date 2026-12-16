@@ -53,6 +53,8 @@ try {
     { command: 'room', description: 'Free discussion rooms' },
     { command: 'badminton', description: 'Free badminton courts' },
     { command: 'pool', description: 'Free pool tables' },
+    { command: 'tennis', description: 'Free tennis courts' },
+    { command: 'sports', description: 'All sports and recreation' },
     { command: 'booking', description: 'My upcoming bookings' },
   ] });
   const { username } = await telegram('getMe', {});

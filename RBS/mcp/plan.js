@@ -44,7 +44,9 @@ export function createPlanner({ rbs, now = Date.now }) {
   const plans = new Map(); // plan id -> { items, at }. Used once.
 
   async function prepare({ items }, { progress = () => {}, signal } = {}) {
-    const held = (await rbs('bookings', { filter: 'upcoming' })).bookings;
+    // Bookings awaiting approval are in their own list, and still take up the time.
+    const held = [];
+    for (const filter of ['upcoming', 'pending']) held.push(...(await rbs('bookings', { filter })).bookings);
     const accepted = [];
     const weeks = new Map();
     const results = [];

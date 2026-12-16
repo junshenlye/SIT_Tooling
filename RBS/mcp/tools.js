@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { connect } from '../client/index.js';
 import { RbsError } from '../shared/config.js';
 import { createPlanner, MAX_ITEMS } from './plan.js';
+import { KINDS } from '../shared/kinds.js';
 
 const REMOTE = new Set(['rbs_status', 'rbs_find_rooms', 'rbs_find_many', 'rbs_room_schedule', 'rbs_list_bookings']);
 
@@ -11,8 +12,8 @@ export function createMcpServer({ remote = false } = {}) {
   const server = new McpServer({ name: 'sit-rbs', version: '1.0.0' });
   const date = z.string().describe('YYYY-MM-DD, Singapore');
   const time = z.string().describe('HH:MM, on the hour or half hour');
-  const kind = z.enum(['room', 'badminton', 'pool']).optional()
-    .describe('What to book. Leave out for discussion rooms. badminton and pool are recreation facilities');
+  const kind = z.enum(Object.keys(KINDS)).optional()
+    .describe('What to book. Leave out for discussion rooms. Sports, dance and labs need days of notice');
   const window = { date, from: time, to: time, kind };
   const search = { ...window, duration: z.number().int().optional().describe('Minimum free minutes'),
     capacity: z.number().int().optional(), buildings: z.array(z.string()).max(32).optional() };
@@ -49,7 +50,7 @@ export function createMcpServer({ remote = false } = {}) {
   read('rbs_status', 'status', 'Check whether the server is signed in to RBS. Does not use the password.', {});
   read('rbs_login', 'login', 'Sign the server in to RBS. Never ask for or handle the password. ' +
     'If it returns LOGIN_BLOCKED, stop and tell the user; do not retry.', {});
-  read('rbs_find_rooms', 'find', 'Find discussion rooms, badminton courts or pool tables (see kind) with verified free time. A status of "partial" or ' +
+  read('rbs_find_rooms', 'find', 'Find discussion rooms or other bookable facilities (see kind) with verified free time. A status of "partial" or ' +
     '"unverified" means the answer is incomplete; say so.', search);
   read('rbs_find_many', 'plan', 'Search several wanted times at once, to pick rooms before rbs_prepare_bookings. ' +
     'Name buildings to get every free room; without them rooms_left_out says how many are not shown.',

@@ -4,6 +4,7 @@ import { cancel } from './cancel.js';
 import { bookingStatus, listBookings } from './bookings.js';
 import { RbsError } from '../shared/config.js';
 import { overview } from './overview.js';
+import { earliestDay } from './earliest.js';
 import { findQuery, findRooms, roomSchedule } from './rooms.js';
 import { checkSlots } from './rules.js';
 import { withKind } from '../shared/kinds.js';
@@ -67,6 +68,11 @@ export const actions = {
     const query = { bookingId, reason: text };
     const attempt = {};
     return { query, task: page => cancel(page, query, attempt) };
+  },
+  earliest({ kind } = {}) {
+    // The day is part of the query, so a cached answer is not reused after midnight.
+    const query = { ...withKind(kind), today: today() };
+    return { query, task: page => earliestDay(page, query) };
   },
   bookings({ filter } = {}) {
     const query = { filter: bookingStatus(filter) };

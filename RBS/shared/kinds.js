@@ -1,19 +1,32 @@
-// What can be booked, and how each differs. Discussion rooms are the original and the default.
+// What can be booked. Discussion rooms are the original and the default; the rest were read from RBS
+// on 16 Dec 2026 as the facilities a student account may book. `npm run probe` shows them again.
 import { RbsError } from './config.js';
 
-const env = process.env;
+const SPORTS = 'Sports & Recreational';
+const PLAY = ['Recreation', 'Training'];
+const STUDY = ['Study discussion', 'Project meeting'];
 
-// Resource type and names as read from RBS on 16 Dec 2026. `npm run probe` shows them again; the
-// variables override them if RBS renames anything.
+// `code` marks the kind on a Telegram button. `notice` kinds are asked of RBS for their first bookable day.
+const kind = (code, emoji, label, noun, resourceType, search, purposes, more) =>
+  ({ code, emoji, label, noun, resourceType, search, purposes, days: 21, gapRule: false, notice: false, ...more });
+
 export const KINDS = {
-  room: { code: '', label: 'Discussion room', emoji: '📚', noun: 'rooms', resourceType: 'Discussion Room', search: '',
-    days: 7, gapRule: true, purposes: ['Study discussion', 'Project meeting'] },
-  badminton: { code: 'b', label: 'Badminton', emoji: '🏸', noun: 'courts',
-    resourceType: env.RBS_BADMINTON_TYPE ?? 'Sports & Recreational', search: env.RBS_BADMINTON_SEARCH ?? 'Badminton Court',
-    days: 21, gapRule: false, purposes: ['Recreation', 'Training'] },
-  pool: { code: 'p', label: 'Pool table', emoji: '🎱', noun: 'tables',
-    resourceType: env.RBS_POOL_TYPE ?? 'Sports & Recreational', search: env.RBS_POOL_SEARCH ?? 'Cue Zone Pool',
-    days: 21, gapRule: false, purposes: ['Recreation', 'Social'] },
+  room: kind('', '📚', 'Discussion room', 'rooms', 'Discussion Room', '', STUDY, { days: 7, gapRule: true }),
+  library: kind('l', '📖', 'Library room', 'rooms', 'Library Facilities', '', STUDY, { days: 14 }),
+  badminton: kind('b', '🏸', 'Badminton', 'courts', SPORTS, 'Badminton Court', PLAY, { notice: true, group: 'sports' }),
+  pool: kind('p', '🎱', 'Pool table', 'tables', SPORTS, 'Cue Zone Pool', PLAY, { notice: true, group: 'sports' }),
+  tennis: kind('t', '🎾', 'Tennis', 'courts', SPORTS, 'Tennis', PLAY, { notice: true, group: 'sports' }),
+  multipurpose: kind('m', '🏀', 'Multi-purpose court or hall', 'spaces', SPORTS, 'Multi-Purpose', PLAY, { notice: true, group: 'sports' }),
+  darts: kind('d', '🎯', 'Darts room', 'rooms', SPORTS, 'Darts', PLAY, { notice: true, group: 'sports' }),
+  dance: kind('a', '💃', 'Dance studio', 'studios', 'Performing Arts Studios', '', PLAY, { notice: true }),
+  ict: kind('i', '💻', 'ICT lab', 'labs', 'ICT Laboratory', '', STUDY, { notice: true, group: 'labs' }),
+  bcd: kind('c', '🏗️', 'BCD lab', 'labs', 'BCD Laboratory', '', STUDY, { notice: true, group: 'labs' }),
+  hss: kind('h', '🩺', 'HSS lab', 'labs', 'HSS Laboratory', '', STUDY, { notice: true, group: 'labs' }),
+};
+
+export const GROUPS = {
+  sports: { emoji: '🏅', label: 'Sports & recreation' },
+  labs: { emoji: '🧪', label: 'Labs' },
 };
 
 export function kindOf(name = 'room') {
