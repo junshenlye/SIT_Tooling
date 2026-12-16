@@ -5,6 +5,7 @@
 session.json
 login-blocked.json
 **/deploy/data/
+/deploy/name
 
 node_modules/
 *.log

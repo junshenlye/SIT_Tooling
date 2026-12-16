@@ -56,7 +56,30 @@ Then send `/signin` to the bot, reply with the code, and send `/refresh`.
 
 **Moving from `RBS/deploy`:** stop it first with `RBS/deploy/rbs.sh down`. Two copies of one bot clash.
 
-## Cloudflare and Claude (once)
+## Adding another person
+
+Each person gets their own folder, and so their own four containers, secrets, data, bot and address. Nothing is
+shared but the machine and the image.
+
+```bash
+git clone https://github.com/junshenlye/SIT_Tooling.git sit-alex
+```
+
+```bash
+sit-alex/deploy/sit.sh setup alex
+```
+
+That names the copy `sit-alex` (containers `sit-alex-core-1` and so on). Then, for that person:
+
+1. A new tunnel, a new address and a new Access application that allows only their email: the steps below.
+2. Fill in `sit-alex/deploy/secrets/`: their SIT login, their bot token and Telegram ID, the tunnel token, the AUD
+   tag, their email in `OWNER_EMAIL`.
+3. `sit-alex/deploy/sit.sh up`.
+
+`sit.sh` refuses to start or stop a name that another folder is already running. A copy with no name is called `sit`.
+You own the machine, so you can read their SIT password: tell them before they give it to you.
+
+## Cloudflare and Claude (once per person)
 
 The tunnel sends your address to `http://hub:8080` (a tunnel first made for `door-test` still works). Lock the
 address **before** adding the route:
@@ -91,7 +114,7 @@ deploy/sit.sh logs core
 | What you see | Do this |
 | --- | --- |
 | A bot says to sign in | `/signin` |
-| `LOGIN_BLOCKED` (xSiTe) | fix the cause, then `docker exec sit-core-1 node /app/xsite/cli/xsite.js unlock` |
+| `LOGIN_BLOCKED` (xSiTe) | fix the cause, then `docker exec <name>-core-1 node /app/xsite/cli/xsite.js unlock` |
 | Claude cannot connect | `deploy/sit.sh logs claude cloudflared`; Managed OAuth on, redirect URI exact |
 | Claude says a system did not answer | `deploy/sit.sh logs claude core` |
 
