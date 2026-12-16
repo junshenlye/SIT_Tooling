@@ -1,0 +1,51 @@
+// Decides which bot an update belongs to. It knows command names and button prefixes, nothing else.
+export const COMMANDS = [
+  ['book', 'Book a room, court or table'], ['room', 'Free discussion rooms'], ['badminton', 'Free badminton courts'],
+  ['pool', 'Free pool tables'], ['tennis', 'Free tennis courts'], ['sports', 'All sports and recreation'],
+  ['booking', 'My upcoming bookings'],
+  ['tasks', 'xSiTe: what is due'], ['forums', 'xSiTe: replies and new posts'], ['drafts', 'xSiTe: replies waiting for you'],
+  ['files', 'xSiTe: get a file'], ['refresh', 'xSiTe: read xSiTe again'], ['signin', 'xSiTe: sign in'],
+  ['status', 'xSiTe: is the session still good?'],
+].map(([command, description]) => ({ command, description }));
+
+const XSITE_COMMANDS = new Set(['tasks', 'forums', 'drafts', 'files', 'refresh', 'signin', 'status']);
+const RBS_COMMANDS = new Set(['book', 'room', 'badminton', 'pool', 'tennis', 'sports', 'booking', 'bookings']);
+// Every other button belongs to the booking bot.
+const XSITE_BUTTONS = new Set(['refresh', 'signin', 'mod', 'get', 'down', 'ask', 'drop', 'post']);
+
+export const HELP = ['Booking', ...COMMANDS.slice(0, 7).map(c => `/${c.command}  ${c.description}`), '', 'xSiTe',
+  ...COMMANDS.slice(7).map(c => `/${c.command}  ${c.description.replace('xSiTe: ', '')}`)].join('\n');
+
+export function route(update) {
+  const press = update.callback_query;
+  if (press) return XSITE_BUTTONS.has(String(press.data).split('|')[0]) ? 'xsite' : 'rbs';
+  const text = update.message?.text?.trim() ?? '';
+  // A sign-in code. Only the xSiTe bot ever asks for one.
+  if (/^\d{4,10}$/.test(text)) return 'xsite';
+  const command = text.startsWith('/') ? text.slice(1).split(/[\s@]/)[0] : '';
+  if (XSITE_COMMANDS.has(command)) return 'xsite';
+  if (RBS_COMMANDS.has(command)) return 'rbs';
+  return 'help';
+}
+
+export function createRouter({ telegram, forward, userId, report }) {
+  return async function handle(update) {
+    const press = update.callback_query;
+    const message = press?.message ?? update.message;
+    if (!message) return;
+    // One owner, private chat. Each bot checks this again.
+    if ((press ?? update.message).from?.id !== userId || message.chat?.type !== 'private') return;
+    const to = route(update);
+    if (to === 'help') return telegram('sendMessage', { chat_id: message.chat.id, text: HELP });
+    try {
+      // Sent once. A repeated update could be a repeated booking or forum post.
+      await forward(to, update);
+    } catch (error) {
+      // Never log the update: it can hold a sign-in code.
+      report(new Error(`Could not reach the ${to} bot: ${error.message}`));
+      if (press) await telegram('answerCallbackQuery', { callback_query_id: press.id }).catch(() => {});
+      await telegram('sendMessage', { chat_id: message.chat.id,
+        text: `The ${to === 'rbs' ? 'booking' : 'xSiTe'} part is not answering. Try again in a minute.` });
+    }
+  };
+}

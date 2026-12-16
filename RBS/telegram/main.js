@@ -6,6 +6,7 @@ import { connect } from '../client/index.js';
 import { RbsError } from '../shared/config.js';
 import { readEnvFile } from '../shared/env.js';
 import { createBot } from './bot.js';
+import { listen } from './listen.js';
 
 try {
   const file = await readEnvFile(process.env.TELEGRAM_ENV_FILE ||
@@ -45,6 +46,13 @@ try {
   }
 
   const handle = createBot({ telegram, rbs, userId, report: error => console.error(error.message) });
+  if (settings.ROUTER_SECRET) {
+    // Sharing one bot with another system: the router polls Telegram and owns the command menu.
+    await listen(handle, { secret: settings.ROUTER_SECRET });
+    console.error('Telegram bot running behind the router.');
+  } else await poll();
+
+  async function poll() {
   // Taps made while the bot was off are dropped, not replayed later.
   await telegram('deleteWebhook', { drop_pending_updates: true });
   // Replaces the whole command list, so retired commands disappear from the menu.
@@ -73,6 +81,7 @@ try {
       console.error(error.message);
       await delay(5000);
     }
+  }
   }
 } catch (error) {
   console.error(`${error.code ?? 'ERROR'}: ${error.message}`);

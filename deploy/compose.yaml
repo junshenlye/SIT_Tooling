@@ -63,16 +63,17 @@ services:
   xsite-bot:
     <<: *app
     image: sit-xsite:local
-    profiles: [xsite-bot]
+    profiles: [bot]
     command: ["node", "telegram/main.js"]
-    env_file: [secrets/tokens.env, secrets/xsite-bot.env]
+    # The same bot as RBS: one token, and the router hands each bot its own messages.
+    env_file: [secrets/tokens.env, secrets/rbs-bot.env, secrets/router.env]
     environment:
       XSITE_URL: http://xsite-server:8788
       XSITE_OWNER_TOKEN_FILE: /run/secrets/owner-token
     volumes:
       # Only the owner token, which lets this bot sign in and post. No password, no cookies.
       - ./data/xsite/owner-token:/run/secrets/owner-token:ro
-    networks: [xsite]
+    networks: [xsite, router-xsite]
     depends_on: [xsite-server]
 
   # ---- RBS ----
@@ -105,19 +106,34 @@ services:
   rbs-bot:
     <<: *app
     image: sit-rbs:local
-    profiles: [rbs-bot]
+    profiles: [bot]
     command: ["node", "telegram/main.js"]
-    env_file: [secrets/tokens.env, secrets/rbs-bot.env]
+    env_file: [secrets/tokens.env, secrets/rbs-bot.env, secrets/router.env]
     environment:
       RBS_URL: http://rbs-core:8787
       RBS_ALLOW_HTTP: "1"
     volumes:
       - ./data/rbs/book-token:/data/book-token:ro
-    networks: [rbs]
+    networks: [rbs, router-rbs]
     depends_on: [rbs-core]
+
+  # ---- Telegram: the one program that listens to the bot, for both systems ----
+  router:
+    <<: *app
+    build: router
+    profiles: [bot]
+    env_file: [secrets/rbs-bot.env, secrets/router.env]
+    environment:
+      RBS_BOT_URL: http://rbs-bot:8790
+      XSITE_BOT_URL: http://xsite-bot:8790
+    read_only: true
+    networks: [router-rbs, router-xsite]
+    depends_on: [rbs-bot, xsite-bot]
 
 networks:
   edge:
   tools:
   rbs:
   xsite:
+  router-rbs:
+  router-xsite:

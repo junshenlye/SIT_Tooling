@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { connect } from '../client/index.js';
 import { XsiteError } from '../core/config.js';
 import { COMMANDS, createBot, untilHour } from './bot.js';
+import { listen } from './listen.js';
 
 try {
   const token = process.env.TELEGRAM_BOT_TOKEN;
@@ -50,6 +51,13 @@ try {
     })();
   }
 
+  if (process.env.ROUTER_SECRET) {
+    // Sharing one bot with another system: the router polls Telegram and owns the command menu.
+    await listen(update => bot.handle(update), { secret: process.env.ROUTER_SECRET, report });
+    console.error('Telegram bot running behind the router.');
+  } else await poll();
+
+  async function poll() {
   // Taps made while the bot was off are dropped, not replayed later.
   await telegram('deleteWebhook', { drop_pending_updates: true });
   await telegram('setMyCommands', { commands: COMMANDS });
@@ -68,6 +76,7 @@ try {
       report(error);
       await delay(5000);
     }
+  }
   }
 } catch (error) {
   console.error(`${error.code ?? 'ERROR'}: ${error.message}`);

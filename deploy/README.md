@@ -3,7 +3,7 @@
 ```text
 Claude app -> Cloudflare (you sign in) -> tunnel -> hub -> xsite-mcp -> xsite-server -> xSiTe
                                                        -> rbs-mcp   -> rbs-server   -> RBS
-Telegram   <- xsite-bot, rbs-bot (they call out; nothing comes in)
+Telegram   <- router -> rbs-bot, xsite-bot   (one bot; it calls out, nothing comes in)
 ```
 
 One Claude connector carries both systems. No port is opened on your network.
@@ -18,7 +18,7 @@ One Claude connector carries both systems. No port is opened on your network.
 | Find a room | Claude or the RBS bot |
 | **Book** or cancel a room | the RBS bot |
 
-Every morning (8:00 Singapore) the xSiTe bot reads xSiTe and sends what is due, new forum posts and waiting
+Booking and xSiTe commands are in the same Telegram bot. Every morning (8:00 Singapore) it reads xSiTe and sends what is due, new forum posts and waiting
 drafts. **If that message stops arriving, something is wrong.**
 
 ## Set up
@@ -34,17 +34,16 @@ Then fill in the files it made in `deploy/secrets/`:
 | File | What goes in it |
 | --- | --- |
 | `sit.env` | your SIT username and password |
-| `xsite-bot.env` | a **new** bot from @BotFather, and your Telegram user ID |
-| `rbs-bot.env` | your RBS bot's token, and your Telegram user ID |
+| `rbs-bot.env` | one bot token from @BotFather, used for both systems, and your Telegram user ID |
 | `tunnel.env`, `access.env` | from Cloudflare, see below |
 
-`tokens.env` is made for you. A bot whose token is blank is simply not started.
+`tokens.env` and `router.env` are made for you. While the bot token is blank, Telegram is simply not started.
 
 ```bash
 deploy/sit.sh up
 ```
 
-Then send `/signin` to the xSiTe bot, reply with the code, and send `/refresh`.
+Then send `/signin` to the bot, reply with the code, and send `/refresh`.
 
 **Moving from `RBS/deploy`:** stop it first with `RBS/deploy/rbs.sh down`. Two copies of one bot clash.
 
