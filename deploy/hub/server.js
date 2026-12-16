@@ -98,7 +98,8 @@ export function createHub({ verify, upstreams }) {
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const verify = accessVerifier({ teamDomain: process.env.TEAM_DOMAIN, audience: process.env.ACCESS_AUD });
+    const verify = accessVerifier({ teamDomain: process.env.TEAM_DOMAIN, audience: process.env.ACCESS_AUD,
+      ownerEmail: process.env.OWNER_EMAIL });
     const upstreams = parseUpstreams(process.env.UPSTREAMS);
     if (process.env.METRICS_PORT) {
       metrics.serve(Number(process.env.METRICS_PORT));
