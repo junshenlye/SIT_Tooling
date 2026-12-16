@@ -1,4 +1,9 @@
-# The whole service. Run it through sit.sh, which prepares the files it needs.
+# The whole service, one container per responsibility. Run it through sit.sh, which prepares the files it needs.
+#
+#   cloudflared  the way in from the internet
+#   claude       what Claude talks to. No SIT password; it cannot sign in, post, book or cancel
+#   telegram     what you talk to. It can post and book when you tap. No SIT password
+#   core         signs in to SIT and does the work. The only one with your password
 name: sit
 
 x-common: &common
@@ -9,10 +14,10 @@ x-common: &common
 
 x-app: &app
   <<: *common
+  image: sit-app:local
   user: "${SIT_UID:-1000}:${SIT_GID:-1000}"
 
 services:
-  # ---- The way in from Claude ----
   cloudflared:
     <<: *common
     image: cloudflare/cloudflared:2026.12.0
@@ -21,119 +26,75 @@ services:
     read_only: true
     networks: [edge]
     depends_on:
-      hub:
+      claude:
         condition: service_healthy
 
-  hub:
-    <<: *common
-    build: hub
-    env_file: secrets/access.env
+  claude:
+    <<: *app
+    command: ["claude"]
+    env_file: [secrets/tokens.env, secrets/access.env]
     environment:
-      UPSTREAMS: rbs=http://rbs-mcp:8080/mcp,xsite=http://xsite-mcp:8080/mcp
-    read_only: true
+      UPSTREAMS: rbs=http://127.0.0.1:8081/mcp,xsite=http://127.0.0.1:8082/mcp
+      RBS_MCP_PORT: "8081"
+      XSITE_MCP_PORT: "8082"
+      RBS_URL: http://core:8787
+      RBS_ALLOW_HTTP: "1"
+      XSITE_URL: http://core:8788
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 2s
     networks:
       edge:
-        aliases: [door-test] # The name the tunnel route was first made with.
-      tools: {}
+        aliases: [hub, door-test] # door-test is the name the tunnel route was first made with.
+      claude-core: {}
+    depends_on: [core]
 
-  # ---- xSiTe ----
-  xsite-server:
+  telegram:
     <<: *app
-    image: sit-xsite:local
-    build: ../xsite
-    shm_size: 512mb
-    env_file: secrets/tokens.env
-    environment:
-      XSITE_HOST: 0.0.0.0
-    volumes:
-      - ./secrets/sit.env:/run/secrets/sit.env:ro
-      - ./data/xsite:/data
-    networks: [xsite]
-
-  xsite-mcp:
-    <<: *app
-    image: sit-xsite:local
-    command: ["node", "mcp/http.js"]
-    env_file: secrets/tokens.env
-    environment:
-      XSITE_URL: http://xsite-server:8788
-    networks: [xsite, tools]
-    depends_on: [xsite-server]
-
-  xsite-bot:
-    <<: *app
-    image: sit-xsite:local
     profiles: [bot]
-    command: ["node", "telegram/main.js"]
-    # The same bot as RBS: one token, and the router hands each bot its own messages.
+    command: ["telegram"]
     env_file: [secrets/tokens.env, secrets/rbs-bot.env, secrets/router.env]
     environment:
-      XSITE_URL: http://xsite-server:8788
+      RBS_URL: http://core:8787
+      RBS_ALLOW_HTTP: "1"
+      RBS_DATA_DIR: /data/rbs
+      XSITE_URL: http://core:8788
       XSITE_OWNER_TOKEN_FILE: /run/secrets/owner-token
+      RBS_BOT_PORT: "8790"
+      XSITE_BOT_PORT: "8791"
+      RBS_BOT_URL: http://127.0.0.1:8790
+      XSITE_BOT_URL: http://127.0.0.1:8791
     volumes:
-      # Only the owner token, which lets this bot sign in and post. No password, no cookies.
+      # Only the two tokens that allow booking and posting. No password, no cookies.
+      - ./data/rbs/book-token:/data/rbs/book-token:ro
       - ./data/xsite/owner-token:/run/secrets/owner-token:ro
-    networks: [xsite, router-xsite]
-    depends_on: [xsite-server]
+    networks: [telegram-core]
+    depends_on: [core]
 
-  # ---- RBS ----
-  rbs-core:
+  core:
     <<: *app
-    image: sit-rbs:local
     build:
-      context: ../RBS
-      dockerfile: deploy/Dockerfile
-    shm_size: 512mb
+      context: ..
+      dockerfile: deploy/app/Dockerfile
+    command: ["core"]
+    shm_size: 1gb
     env_file: secrets/tokens.env
     environment:
       RBS_HOST: 0.0.0.0
+      RBS_DATA_DIR: /data/rbs
+      XSITE_HOST: 0.0.0.0
+      XSITE_DATA_DIR: /data/xsite
+      XSITE_SNAPSHOT_DIR: /data/xsite/snapshot
     volumes:
       - ./secrets/sit.env:/run/secrets/sit.env:ro
-      - ./data/rbs:/data
-    networks: [rbs]
-
-  rbs-mcp:
-    <<: *app
-    image: sit-rbs:local
-    command: ["node", "mcp/http.js"]
-    env_file: secrets/tokens.env
-    environment:
-      RBS_URL: http://rbs-core:8787
-      RBS_ALLOW_HTTP: "1"
-    networks: [rbs, tools]
-    depends_on: [rbs-core]
-
-  rbs-bot:
-    <<: *app
-    image: sit-rbs:local
-    profiles: [bot]
-    command: ["node", "telegram/main.js"]
-    env_file: [secrets/tokens.env, secrets/rbs-bot.env, secrets/router.env]
-    environment:
-      RBS_URL: http://rbs-core:8787
-      RBS_ALLOW_HTTP: "1"
-    volumes:
-      - ./data/rbs/book-token:/data/book-token:ro
-    networks: [rbs, router-rbs]
-    depends_on: [rbs-core]
-
-  # ---- Telegram: the one program that listens to the bot, for both systems ----
-  router:
-    <<: *app
-    build: router
-    profiles: [bot]
-    env_file: [secrets/rbs-bot.env, secrets/router.env]
-    environment:
-      RBS_BOT_URL: http://rbs-bot:8790
-      XSITE_BOT_URL: http://xsite-bot:8790
-    read_only: true
-    networks: [router-rbs, router-xsite]
-    depends_on: [rbs-bot, xsite-bot]
+      - ./data/rbs:/data/rbs
+      - ./data/xsite:/data/xsite
+    networks: [claude-core, telegram-core]
 
 networks:
   edge:
-  tools:
-  rbs:
-  xsite:
-  router-rbs:
-  router-xsite:
+  claude-core:
+  telegram-core:

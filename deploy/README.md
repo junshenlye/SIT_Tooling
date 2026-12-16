@@ -1,10 +1,19 @@
 # Running it as one service
 
 ```text
-Claude app -> Cloudflare (you sign in) -> tunnel -> hub -> xsite-mcp -> xsite-server -> xSiTe
-                                                       -> rbs-mcp   -> rbs-server   -> RBS
-Telegram   <- router -> rbs-bot, xsite-bot   (one bot; it calls out, nothing comes in)
+Claude app -> Cloudflare (you sign in) -> [cloudflared] -> [claude]   --\
+                                                                        > [core] -> xSiTe, RBS
+Telegram   <---------------------------------------------- [telegram] --/
 ```
+
+Four containers, one per responsibility. All but `cloudflared` run from the same image.
+
+| Container | Runs | Responsible for | Holds |
+| --- | --- | --- | --- |
+| `cloudflared` | the tunnel | the way in from the internet | the tunnel token |
+| `claude` | hub, RBS MCP, xSiTe MCP | what Claude can do | no SIT password, no way to book or post |
+| `telegram` | router, RBS bot, xSiTe bot | what you can do from your phone | the bot token, the booking and posting tokens |
+| `core` | RBS server, xSiTe server | signing in to SIT and doing the work | your SIT password and sessions |
 
 One Claude connector carries both systems. No port is opened on your network.
 
@@ -74,15 +83,15 @@ sent again: check the forum.
 
 ```bash
 deploy/sit.sh status
-deploy/sit.sh logs xsite-server
+deploy/sit.sh logs core
 ```
 
 | What you see | Do this |
 | --- | --- |
 | A bot says to sign in | `/signin` |
-| `LOGIN_BLOCKED` (xSiTe) | fix the cause, then `docker exec sit-xsite-server-1 node cli/xsite.js unlock` |
-| Claude cannot connect | `deploy/sit.sh logs hub cloudflared`; Managed OAuth on, redirect URI exact |
-| Claude says a system did not answer | `deploy/sit.sh logs xsite-mcp xsite-server` (or `rbs-mcp rbs-core`) |
+| `LOGIN_BLOCKED` (xSiTe) | fix the cause, then `docker exec sit-core-1 node /app/xsite/cli/xsite.js unlock` |
+| Claude cannot connect | `deploy/sit.sh logs claude cloudflared`; Managed OAuth on, redirect URI exact |
+| Claude says a system did not answer | `deploy/sit.sh logs claude core` |
 
 Each system keeps its own sign-in block: after a rejected password, fix `sit.env` before using either.
 

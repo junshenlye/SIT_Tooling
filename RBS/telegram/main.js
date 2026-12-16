@@ -48,7 +48,7 @@ try {
   const handle = createBot({ telegram, rbs, userId, report: error => console.error(error.message) });
   if (settings.ROUTER_SECRET) {
     // Sharing one bot with another system: the router polls Telegram and owns the command menu.
-    await listen(handle, { secret: settings.ROUTER_SECRET });
+    await listen(handle, { secret: settings.ROUTER_SECRET, port: Number(settings.RBS_BOT_PORT || 8790) });
     console.error('Telegram bot running behind the router.');
   } else await poll();
 

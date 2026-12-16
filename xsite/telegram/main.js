@@ -53,7 +53,7 @@ try {
 
   if (process.env.ROUTER_SECRET) {
     // Sharing one bot with another system: the router polls Telegram and owns the command menu.
-    await listen(update => bot.handle(update), { secret: process.env.ROUTER_SECRET, report });
+    await listen(update => bot.handle(update), { secret: process.env.ROUTER_SECRET, port: Number(process.env.XSITE_BOT_PORT || 8790), report });
     console.error('Telegram bot running behind the router.');
   } else await poll();
 

@@ -1,0 +1,17 @@
+# The build reads from the repository root, so allow in only the code. Never secrets or data.
+*
+!RBS
+!xsite
+!deploy
+deploy/*
+!deploy/app
+!deploy/hub
+!deploy/router
+**/node_modules
+**/.env
+**/.env.*
+**/*.env
+**/data
+**/snapshot
+**/session.json
+**/test
