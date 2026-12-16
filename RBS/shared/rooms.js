@@ -6,6 +6,11 @@ export function level({ room }) {
 
 // "L4 DR303" within a building's picture and buttons, unless two rooms would then look alike.
 export function shortNames(rooms) {
-  const short = room => level(room) ? `L${level(room)} ${room.room.split('-').at(-1)}` : room.room;
+  const short = room => {
+    // Courts and tables are a unit number and then a name: "E5-04-002 Badminton Court 10".
+    const named = room.room.match(/^[A-Z0-9]+(?:-[A-Z0-9]+)+ (.+)$/i);
+    if (named) return named[1];
+    return level(room) ? `L${level(room)} ${room.room.split('-').at(-1)}` : room.room;
+  };
   return rooms.map(room => rooms.filter(other => short(other) === short(room)).length > 1 ? room.room : short(room));
 }

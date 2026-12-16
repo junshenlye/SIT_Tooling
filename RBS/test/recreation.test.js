@@ -8,6 +8,7 @@ import { describe } from '../core/rooms.js';
 import { readOverview } from '../core/overview.js';
 import { createBot } from '../telegram/bot.js';
 import { today } from '../shared/time.js';
+import { shortNames } from '../shared/rooms.js';
 
 const date = today(new Date(Date.now() + 3 * 86_400_000));
 const court = 'Badminton Court 1';
@@ -43,6 +44,11 @@ test('half hours outside a court\'s opening hours are closed; a hole inside them
   } };
   const result = await readOverview(page, { kind: 'badminton', date, from: '07:00', to: '09:30' });
   assert.deepEqual(result.rooms[0].cells, ['closed', 'free', 'unknown', 'free', 'closed']);
+});
+
+test('a court is labelled by its name, without the unit number', () => {
+  assert.deepEqual(shortNames([{ room: 'E5-04-002 Badminton Court 10' }, { room: 'E5-04-007 Cue Zone Pool 3' },
+    { room: 'E6-04-05-DR303' }]), ['Badminton Court 10', 'Cue Zone Pool 3', 'L4 DR303']);
 });
 
 test('courts are grouped under their kind, not split on dashes', () => {
