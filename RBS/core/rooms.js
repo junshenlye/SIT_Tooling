@@ -30,6 +30,12 @@ export const describe = (row, kind) => ({
 
 export const usable = row => row.IS_PERMITTED === true && row.IS_BOOKABLE === true;
 
+// How many half hours of the window fall between the first and last one RBS listed.
+function listedSpan(rows, query) {
+  const times = rows.map(row => minutes(row.start)).filter(time => time >= minutes(query.from) && time + 30 <= minutes(query.to));
+  return times.length ? (Math.max(...times) - Math.min(...times)) / 30 + 1 : 0;
+}
+
 export async function findRooms(page, query) {
   const search = await searchRooms(page, query);
   const bookable = search.rooms.filter(usable);
@@ -42,7 +48,9 @@ export async function findRooms(page, query) {
   let read = 0;
   for (const row of candidates) {
     const slots = toSlots(schedules.get(row.RSRC_ID) ?? [], query.from, query.to);
-    if (slots.length < expected || slots.some(slot => slot.status === 'unknown')) unchecked.push(text(row.RSRC_NAME));
+    // Courts and tables list only their opening hours, so half hours outside those are closed, not unread.
+    const open = query.kind ? listedSpan(schedules.get(row.RSRC_ID) ?? [], query) : expected;
+    if (!slots.length || slots.length < open || slots.some(slot => slot.status === 'unknown')) unchecked.push(text(row.RSRC_NAME));
     if (!slots.length) continue;
     read++;
     const free = freeWindows(slots, query.duration);

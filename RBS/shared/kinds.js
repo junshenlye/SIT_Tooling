@@ -3,16 +3,16 @@ import { RbsError } from './config.js';
 
 const env = process.env;
 
-// The recreation resource types and search words have not been read from real RBS yet.
-// `npm run probe` shows what RBS calls them; set the variables if the defaults find nothing.
+// Resource type and names as read from RBS on 16 Dec 2026. `npm run probe` shows them again; the
+// variables override them if RBS renames anything.
 export const KINDS = {
   room: { code: '', label: 'Discussion room', emoji: '📚', noun: 'rooms', resourceType: 'Discussion Room', search: '',
     days: 7, gapRule: true, purposes: ['Study discussion', 'Project meeting'] },
   badminton: { code: 'b', label: 'Badminton', emoji: '🏸', noun: 'courts',
-    resourceType: env.RBS_BADMINTON_TYPE ?? '', search: env.RBS_BADMINTON_SEARCH ?? 'Badminton',
+    resourceType: env.RBS_BADMINTON_TYPE ?? 'Sports & Recreational', search: env.RBS_BADMINTON_SEARCH ?? 'Badminton Court',
     days: 21, gapRule: false, purposes: ['Recreation', 'Training'] },
   pool: { code: 'p', label: 'Pool table', emoji: '🎱', noun: 'tables',
-    resourceType: env.RBS_POOL_TYPE ?? '', search: env.RBS_POOL_SEARCH ?? 'Pool',
+    resourceType: env.RBS_POOL_TYPE ?? 'Sports & Recreational', search: env.RBS_POOL_SEARCH ?? 'Cue Zone Pool',
     days: 21, gapRule: false, purposes: ['Recreation', 'Social'] },
 };
 

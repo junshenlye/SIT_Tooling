@@ -70,9 +70,12 @@ export async function book(page, query, attempt = {}) {
   }
   if (answer === 'doublebooking') return refused('doublebooking');
   try {
-    const { bookings } = await listBookings(page, 'upcoming');
-    const made = bookings.find(row => sameBooking(row, { room: result.room, date: query.date, from, to }));
-    if (made) return { ...result, status: 'booked', state: made.status };
+    // Courts and tables need approval, so a new one may be listed as pending.
+    for (const tab of query.kind ? ['upcoming', 'pending'] : ['upcoming']) {
+      const { bookings } = await listBookings(page, tab);
+      const made = bookings.find(row => sameBooking(row, { room: result.room, date: query.date, from, to }));
+      if (made) return { ...result, status: 'booked', state: made.status };
+    }
   } catch { /* reported as unconfirmed */ }
   return { ...result, status: answer === undefined || answer === 'success' ? 'unconfirmed' : 'refused',
     ...(answer && answer !== 'success' && { reason: 'rbs' }) };

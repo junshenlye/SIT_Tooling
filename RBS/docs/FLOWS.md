@@ -47,10 +47,18 @@ Badminton courts and pool tables use the same flow, with these differences:
 - A day opens straight on the courts or tables, with no building step.
 - The lone half-hour rule is for discussion rooms and is not applied.
 
-**Not yet tried against real RBS.** The resource type and search words in `shared/kinds.js` are guesses. Once
-sign-in works, `npm run probe` prints what RBS calls them (read-only); override with `RBS_BADMINTON_TYPE`,
-`RBS_BADMINTON_SEARCH`, `RBS_POOL_TYPE`, `RBS_POOL_SEARCH`. A recreation booking may also appear in a different
-dashboard list, in which case the bot says it could not confirm the booking.
+### Seen on real RBS (16 Dec 2026)
+
+- Both are in the resource type `Sports & Recreational`: `E5-04-002 Badminton Court 4` to `12` (4 people each) and
+  `E5-04-007 Cue Zone Pool 3`, `4`, `6`, `7`.
+- RBS lists badminton from 07:30 and pool from 08:00, both until 18:00. Other half hours are shown as closed.
+- The rule check refused anything under 3 working days ahead (`CheckMinBookingPeriod`, 3) and allowed later days.
+- The allowance read 120 minutes.
+- Both are flagged as needing approval. **No recreation booking has been saved yet**, so the confirmation step,
+  any purpose category it asks for, and which dashboard tab the booking lands in are still unobserved.
+
+`npm run probe` prints the facilities again; `RBS_BADMINTON_TYPE`, `RBS_BADMINTON_SEARCH`, `RBS_POOL_TYPE` and
+`RBS_POOL_SEARCH` override the names.
 
 ## Laptop
 

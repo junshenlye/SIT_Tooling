@@ -5,6 +5,7 @@ import { createPlanner } from '../mcp/plan.js';
 import { actions } from '../core/actions.js';
 import { searchRooms } from '../core/portal.js';
 import { describe } from '../core/rooms.js';
+import { readOverview } from '../core/overview.js';
 import { createBot } from '../telegram/bot.js';
 import { today } from '../shared/time.js';
 
@@ -31,7 +32,17 @@ test('each kind searches RBS with its own type and word', async () => {
   const window = { date, from: '14:00', to: '15:00' };
   for (const kind of [undefined, 'badminton', 'pool']) await searchRooms(page, { ...window, kind });
   assert.deepEqual(sent.map(data => [data.ResourceType, data.Search]),
-    [['Discussion Room', ''], ['', 'Badminton'], ['', 'Pool']]);
+    [['Discussion Room', ''], ['Sports & Recreational', 'Badminton Court'], ['Sports & Recreational', 'Cue Zone Pool']]);
+});
+
+test('half hours outside a court\'s opening hours are closed; a hole inside them is unread', async () => {
+  const page = { evaluate: async (fn, arg) => {
+    if (typeof arg === 'string') return ['07:30', '08:30'].map(start => ({ id: 'a', start, status: 1 }));
+    if (arg.path === '/SRB001/SearchSRB001List') return { body: JSON.stringify([{ RSRC_ID: 'a', RSRC_NAME: court, IS_PERMITTED: true, IS_BOOKABLE: true }]) };
+    return { body: '[]' };
+  } };
+  const result = await readOverview(page, { kind: 'badminton', date, from: '07:00', to: '09:30' });
+  assert.deepEqual(result.rooms[0].cells, ['closed', 'free', 'unknown', 'free', 'closed']);
 });
 
 test('courts are grouped under their kind, not split on dashes', () => {

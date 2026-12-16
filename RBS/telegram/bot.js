@@ -159,7 +159,7 @@ export function createBot({ telegram, rbs, userId, now = () => new Date(), repor
     const buttons = days.map((date, i) => button(i ? dayLabel(date) : 'Today', dayData(keyFor(date, name))));
     // After the last slot, today is not worth a button.
     if (firstTime(days[0]) >= LAST) buttons.shift();
-    const notice = name === 'room' ? [] : ['Recreation usually has to be booked some working days ahead.'];
+    const notice = name === 'room' ? [] : ['Book at least 3 working days ahead.'];
     return { text: [`${kind.emoji} ${kind.label}. Which day?`, ...notice].join('\n'),
       rows: [...spread(buttons, 3), [daysButton, button('My bookings', 'my')]] };
   }

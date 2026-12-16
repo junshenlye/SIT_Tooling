@@ -28,7 +28,11 @@ export async function readOverview(page, query) {
     const read = new Map(toSlots(schedules.get(row.RSRC_ID) ?? [], query.from, query.to)
       .map(slot => [slot.from, slot.status]));
     // A half hour that was not read is "unknown", never free.
-    return { ...describe(row, query.kind), cells: starts.map(start => CELL[read.get(start)] ?? 'unknown') };
+    // Courts and tables list only their opening hours: before the first and after the last is closed.
+    const listed = [...read.keys()].sort();
+    const outside = start => query.kind && listed.length && (start < listed[0] || start > listed.at(-1));
+    return { ...describe(row, query.kind),
+      cells: starts.map(start => outside(start) ? 'closed' : CELL[read.get(start)] ?? 'unknown') };
   }).sort((a, b) => a.room.localeCompare(b.room));
   const cells = rooms.flatMap(room => room.cells);
   const status = !cells.some(cell => cell !== 'unknown') ? 'unverified' :
