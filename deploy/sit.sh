@@ -6,23 +6,23 @@ umask 077
 
 setup() {
   mkdir -p secrets data/rbs data/xsite/snapshot
-  for name in sit tunnel access rbs-bot xsite-bot; do
+  for name in sit tunnel access rbs-bot; do
     [ -f "secrets/$name.env" ] || cp "secrets/$name.env.example" "secrets/$name.env"
   done
   # Made once. They let the containers trust each other; you never need to type them.
   [ -f secrets/tokens.env ] || printf 'RBS_TOKEN=%s\nXSITE_TOKEN=%s\n' "$(openssl rand -hex 32)" \
     "$(openssl rand -hex 32)" > secrets/tokens.env
+  # Only the router and the two bots get this one: it lets a message pass as coming from you.
+  [ -f secrets/router.env ] || printf 'ROUTER_SECRET=%s\n' "$(openssl rand -hex 32)" > secrets/router.env
   [ -f data/rbs/book-token ] || openssl rand -hex 32 > data/rbs/book-token
   [ -f data/xsite/owner-token ] || openssl rand -hex 32 > data/xsite/owner-token
   chmod 600 secrets/*.env
 }
 
 compose() {
-  local args=(-f compose.yaml) bot
-  # A bot is started only once its token has been filled in.
-  for bot in rbs-bot xsite-bot; do
-    if grep -q '^TELEGRAM_BOT_TOKEN=.' "secrets/$bot.env" 2>/dev/null; then args+=(--profile "$bot"); fi
-  done
+  local args=(-f compose.yaml)
+  # The bot is started only once its token has been filled in.
+  if grep -q '^TELEGRAM_BOT_TOKEN=.' secrets/rbs-bot.env 2>/dev/null; then args+=(--profile bot); fi
   SIT_UID="$(id -u)" SIT_GID="$(id -g)" docker compose "${args[@]}" "$@"
 }
 
