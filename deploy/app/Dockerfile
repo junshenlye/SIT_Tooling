@@ -19,7 +19,7 @@ COPY xsite/client xsite/client
 COPY xsite/cli xsite/cli
 COPY xsite/telegram xsite/telegram
 COPY xsite/mcp xsite/mcp
-COPY deploy/hub/auth.js deploy/hub/server.js hub/
+COPY deploy/hub/auth.js deploy/hub/metrics.js deploy/hub/server.js hub/
 COPY deploy/router/package.json deploy/router/router.js deploy/router/main.js router/
 COPY deploy/app/run.mjs ./
 ENV RBS_BROWSER=bundled XSITE_BROWSER=bundled \

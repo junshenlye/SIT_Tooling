@@ -9,6 +9,9 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { accessVerifier } from './auth.js';
+import { createMetrics } from './metrics.js';
+
+const metrics = createMetrics();
 
 const CHECK = { name: 'door_check', description: 'Confirms Claude can reach the home server, and says which ' +
   'systems are answering.', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } };
@@ -48,14 +51,27 @@ function mcpServer(upstreams) {
     const owner = params.name.split('_')[0];
     if (!Object.hasOwn(upstreams, owner)) return { ...text(`No such tool: ${params.name}`), isError: true };
     try {
-      return await withUpstream(upstreams[owner], client => client.callTool(
-        { name: params.name, arguments: params.arguments }, undefined, { timeout: 90_000 }));
+      return await metrics.timed('sit_tool', { system: owner, tool: params.name },
+        () => withUpstream(upstreams[owner], client => client.callTool(
+          { name: params.name, arguments: params.arguments }, undefined, { timeout: 90_000 })),
+        result => !result.isError);
     } catch {
       return { ...text(`The ${owner} system did not answer. Do not repeat an action without checking first.`),
         isError: true };
     }
   });
   return server;
+}
+
+// Asks each MCP server for its tools, so there is a response time and an uptime even when nobody is using them.
+function startProbes(upstreams, everyMs = 30_000) {
+  const probe = () => {
+    for (const [system, url] of Object.entries(upstreams)) {
+      metrics.timed('sit_probe', { system }, () => withUpstream(url, client => client.listTools())).catch(() => {});
+    }
+  };
+  setTimeout(probe, 5_000).unref();
+  setInterval(probe, everyMs).unref();
 }
 
 export function createHub({ verify, upstreams }) {
@@ -83,7 +99,12 @@ export function createHub({ verify, upstreams }) {
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const verify = accessVerifier({ teamDomain: process.env.TEAM_DOMAIN, audience: process.env.ACCESS_AUD });
-    createHub({ verify, upstreams: parseUpstreams(process.env.UPSTREAMS) })
+    const upstreams = parseUpstreams(process.env.UPSTREAMS);
+    if (process.env.METRICS_PORT) {
+      metrics.serve(Number(process.env.METRICS_PORT));
+      startProbes(upstreams);
+    }
+    createHub({ verify, upstreams })
       .listen(8080, '0.0.0.0', () => console.error('Hub listening on 8080'));
     for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(0));
   } catch (error) {
