@@ -52,7 +52,8 @@ export function createMcpServer(api) {
   register('xsite_download', "Saves one module's new documents, slides and code files (no video). Only when the " +
     'user asks for files or one is needed to help them.', { module }, saves, input => api.download(input));
   register('xsite_status', 'Whether the saved xSiTe session works, and how the last refresh went. If sign-in is ' +
-    'needed, ask the user to send /signin to their xSiTe bot; never ask for a password or code.',
+    'needed, ask the user to send /signin to their xSiTe bot; if it is waiting for a code, ask them to finish on ' +
+    'Telegram. Never ask for a password or code.',
     {}, { readOnlyHint: true, openWorldHint: true }, () => api.status({}));
   return server;
 }

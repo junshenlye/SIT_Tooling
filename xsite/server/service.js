@@ -12,7 +12,7 @@ const CODE_WAIT = 3 * 60_000;
 const SEND_LIMIT = 48 * 1024 * 1024; // Telegram refuses bigger documents from a bot.
 
 export function createService({ xsite = session, root = SNAPSHOT_DIR, drafts = createDrafts(),
-  now = Date.now, patience = 45_000 } = {}) {
+  now = Date.now, patience = 45_000, auto } = {}) {
   // One browser at a time: two would write the saved session and the snapshot over each other.
   let queue = Promise.resolve();
   const inTurn = task => {
@@ -21,14 +21,38 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, drafts = c
     return result;
   };
 
+  // If the session has expired and automatic sign-in is on: sign in, then run the task once more.
+  // Call inside inTurn. Never for posting a reply.
+  async function signedIn(task) {
+    try {
+      return await task();
+    } catch (error) {
+      if (!error.expired || !await auto?.enabled()) throw error;
+      await auto.signIn(error.expired.signedInAt);
+      return task();
+    }
+  }
+
+  async function status() {
+    const found = await xsite.check();
+    if (found.state !== 'expired' || !await auto?.enabled()) return found;
+    try {
+      await auto.signIn(found.signedInAt);
+    } catch (error) {
+      if (!(error instanceof XsiteError)) throw error;
+      return { ...found, error: error.code, message: error.message };
+    }
+    return xsite.check();
+  }
+
   let running; // The refresh under way.
   let last; // How the newest refresh ended.
   function startRefresh() {
-    running ??= inTurn(async () => {
+    running ??= inTurn(() => signedIn(async () => {
       await xsite.snapshot({ snapshotDir: root });
       const { failed } = await xsite.allForums({ snapshotDir: root });
       return { at: now(), failedForums: failed };
-    }).then(
+    })).then(
       done => (last = { state: 'done', ...done }),
       error => (last = { state: 'failed', at: now(), error: error.code ?? 'FAILED',
         message: error instanceof XsiteError ? error.message : 'The refresh failed.' }),
@@ -48,7 +72,10 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, drafts = c
       asked({ state: 'code_needed', message: state.said });
     });
     state.done = inTurn(() => xsite.login({ askCode, say: text => { state.said = text; } }))
-      .then(() => ({ state: 'signed_in' })).finally(() => { if (signing === state) signing = undefined; });
+      .then(async () => {
+        await auto?.dismiss().catch(() => {});
+        return { state: 'signed_in' };
+      }).finally(() => { if (signing === state) signing = undefined; });
     state.done.catch(() => {});
     return state;
   }
@@ -81,16 +108,17 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, drafts = c
 
     // Reading xSiTe.
     status: () => running || signing ? Promise.resolve({ state: 'busy', last }) :
-      inTurn(async () => ({ ...await xsite.check(), last })),
+      inTurn(async () => ({ ...await status(), last })),
     async refresh() {
       const job = startRefresh();
       let timer;
       const waited = new Promise(resolve => { timer = setTimeout(resolve, patience, { state: 'running' }); });
       return Promise.race([job, waited]).finally(() => clearTimeout(timer));
     },
-    download: ({ module }) => inTurn(() => xsite.download({ match: String(module ?? ''), snapshotDir: root })),
-    forums: ({ module }) => inTurn(async () =>
-      index(await xsite.forums({ match: String(module ?? ''), snapshotDir: root }), 40)),
+    download: ({ module }) => inTurn(() => signedIn(() =>
+      xsite.download({ match: String(module ?? ''), snapshotDir: root }))),
+    forums: ({ module }) => inTurn(() => signedIn(async () =>
+      index(await xsite.forums({ match: String(module ?? ''), snapshotDir: root }), 40))),
 
     // Writing a reply down. Nothing is sent.
     draft: async ({ module, thread, post, text }) =>
@@ -107,6 +135,8 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, drafts = c
       current.answer(String(code ?? ''));
       return current.done;
     },
+    // A message for the owner from the automatic sign-in, if one is waiting.
+    notice: async ({ seen }) => (await auto?.notice(seen)) ?? null,
     discard: async ({ id }) => drafts.move(id, ['draft', 'unknown', 'sending'], 'discarded'),
     async post({ id }) {
       const draft = await drafts.move(id, ['draft'], 'sending');

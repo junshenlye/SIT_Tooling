@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { createAutoSignIn } from '../core/autosignin.js';
 import { LOGIN_HOST, ORIGIN } from '../core/config.js';
 import { isCurrent } from '../core/modules.js';
 import { check, download, launchBrowser, login, modules } from '../core/session.js';
@@ -211,3 +212,18 @@ test('downloads each file once, byte for byte, under a safe name', async () => {
   const [second] = await run();
   assert.deepEqual([second.added, second.kept], [0, 1]);
 });
+
+for (const [second, outcome] of [['code', 'WAITING_FOR_CODE'], ['unknown', 'LOGIN_REQUIRED']]) {
+  test(`automatic sign-in stops at a ${second} step, types nothing more and does not block /signin`, async () => {
+    const where = paths();
+    const sit = fakeSit({ second });
+    const auto = createAutoSignIn({ file: join(directory, `auto-${second}.json`),
+      login: options => login({ ...where, ...options, ...limits, launch: sit.launch }) });
+    await assert.rejects(auto.signIn(1), { code: outcome });
+    await assert.rejects(auto.signIn(1), { code: outcome });
+    assert.deepEqual(sit.sent, { passwords: 1, codes: [] });
+    assert.equal(await exists(where.blockFile), false);
+    assert.equal(await exists(where.sessionFile), false);
+    assert.equal((await auto.notice()).signIn, true);
+  });
+}

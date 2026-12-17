@@ -109,8 +109,11 @@ export const check = options => withSession(async page => ({ data: await dataAns
 
 async function signedInOnly(task, options) {
   const result = await withSession(async page => ({ found: await task(page) }), options);
-  if (!result.found) throw new XsiteError('LOGIN_REQUIRED', 'Not signed in to xSiTe. Run: xsite login');
-  return result.found;
+  if (result.found) return result.found;
+  const error = new XsiteError('LOGIN_REQUIRED', 'Not signed in to xSiTe. Run: xsite login');
+  // Set only when a saved session has ended, and then the task never ran.
+  if (result.state === 'expired') error.expired = { signedInAt: result.signedInAt };
+  throw error;
 }
 
 export const modules = options => signedInOnly(readModules, options);

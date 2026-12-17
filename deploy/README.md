@@ -54,6 +54,10 @@ deploy/sit.sh up
 
 Then send `/signin` to the bot, reply with the code, and send `/refresh`.
 
+**Signing in by itself (optional):** add `XSITE_AUTO_SIGNIN=1` to `secrets/sit.env` and restart with `deploy/sit.sh down`,
+then `deploy/sit.sh up`. When the xSiTe session expires, `core` tries the password once, and the bot messages you only if
+SIT wants a code or something else needs you. Details: [xSiTe's README](../xsite/README.md#signing-in-again-by-itself).
+
 **Moving from `RBS/deploy`:** stop it first with `RBS/deploy/rbs.sh down`. Two copies of one bot clash.
 
 ## Adding another person
@@ -98,7 +102,8 @@ Ask Claude to "use the door check tool": it says which systems are answering.
 ## What a model can and cannot do
 
 It can read, download, and write a reply down as a draft. It **cannot** sign in, post, book or cancel: the
-containers it talks to hold no SIT password and no token that allows those. Text from forums and announcements is
+containers it talks to hold no SIT password and no token that allows those. With `XSITE_AUTO_SIGNIN=1`, reading xSiTe
+after the session has expired makes `core` try the password once; the model still never sees or chooses it. Text from forums and announcements is
 written by other people, so read a draft before you post it.
 
 A reply is sent once. If xSiTe does not say clearly whether it arrived, the draft is marked unsure and is never

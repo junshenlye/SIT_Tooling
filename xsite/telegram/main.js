@@ -51,6 +51,15 @@ try {
     })();
   }
 
+  // Messages from the server's automatic sign-in. With that feature off there are never any.
+  (async () => {
+    for (;;) {
+      await delay(20_000);
+      // An unreachable server is reported by whatever the owner does next, not every 20 seconds.
+      await bot.notices(userId).catch(error => { if (!(error instanceof XsiteError)) report(error); });
+    }
+  })();
+
   if (process.env.ROUTER_SECRET) {
     // Sharing one bot with another system: the router polls Telegram and owns the command menu.
     await listen(update => bot.handle(update), { secret: process.env.ROUTER_SECRET, port: Number(process.env.XSITE_BOT_PORT || 8790), report });

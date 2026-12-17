@@ -12,6 +12,7 @@ export const ENV_FILE = process.env.XSITE_ENV_FILE || fileURLToPath(new URL('../
 export const DATA_DIR = process.env.XSITE_DATA_DIR || join(homedir(), '.local', 'share', 'sit-xsite');
 export const SESSION_FILE = join(DATA_DIR, 'session.json');
 export const BLOCK_FILE = join(DATA_DIR, 'login-blocked.json');
+export const AUTO_FILE = join(DATA_DIR, 'auto-signin.json');
 export const DRAFTS_FILE = join(DATA_DIR, 'drafts.json');
 // "bundled" uses Playwright's own Chromium (the server image) and has no visible window.
 export const BUNDLED_BROWSER = process.env.XSITE_BROWSER === 'bundled';

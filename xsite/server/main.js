@@ -2,6 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { createAutoSignIn } from '../core/autosignin.js';
 import { DATA_DIR } from '../core/config.js';
 import { createHttpServer } from './http.js';
 import { createService } from './service.js';
@@ -16,7 +17,7 @@ async function ownerToken() {
 }
 
 try {
-  const server = createHttpServer({ service: createService(), token: process.env.XSITE_TOKEN,
+  const server = createHttpServer({ service: createService({ auto: createAutoSignIn() }), token: process.env.XSITE_TOKEN,
     ownerToken: await ownerToken() });
   const host = process.env.XSITE_HOST || '127.0.0.1';
   const port = Number(process.env.XSITE_PORT || 8788);
