@@ -20,7 +20,7 @@ export function createClient({ url, token, ownerToken }) {
     if (reply.error) throw new XsiteError(reply.error, reply.message);
     return reply.result;
   };
-  // client.tasks(), client.post({ id }) and so on, matching the service.
+  // client.tasks(), client.read({ module, file }) and so on, matching the service.
   return new Proxy({}, { get: (_, route) => route === 'then' ? undefined : call(route) });
 }
 

@@ -140,7 +140,7 @@ Booking and cancelling also need a second token. On the server's own machine it 
 The server types the password only into `fs.singaporetech.edu.sg`, once per attempt. A rejected password or an
 extra verification step blocks further attempts until `unlock`, run on the server.
 
-`session.json` (in `~/.local/share/sit-rbs/`, or `deploy/data/`) keeps RBS cookies so most requests skip sign-in.
+`session.json` (in `~/.local/share/sit-rbs/`, or `../deploy/data/rbs/` on the server) keeps RBS cookies so most requests skip sign-in.
 Neither it nor `.env` is encrypted: anything running as that user can read them. Treat both tokens like passwords.
 
 ## Known limits
@@ -150,8 +150,7 @@ Neither it nor `.env` is encrypted: anything running as that user can read them.
 - RBS mentions a maximum of 5 bookings; what it counts is unknown.
 - Rooms needing a supporter or a purpose category must be booked on the website.
 - If RBS changes its pages, parts of this will stop working.
-- To run it on a server, use [../deploy](../deploy/README.md), which runs it together with xSiTe. The older
-  standalone Docker setup in [deploy](deploy/) has not been built or tested.
+- To run it on a server, use [../deploy](../deploy/README.md), which runs it together with xSiTe.
 
 ## Development
 
@@ -165,7 +164,6 @@ Neither it nor `.env` is encrypted: anything running as that user can read them.
     scripts/  live check
     test/     unit tests, plus end-to-end tests against a fake SIT
     docs/     user flows and architecture
-    deploy/   older standalone Docker setup; ../deploy/ is the one in use
 
 To see where a request spends its time, start the server with `RBS_TIMING=1 npm start`.
 

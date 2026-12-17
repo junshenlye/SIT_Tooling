@@ -57,8 +57,6 @@ Then send `/xsite` to the bot, tap **Sign in**, reply with the code, and tap **R
 then `deploy/sit.sh up`. When the xSiTe session expires, `core` tries the password once, and the bot messages you only if
 SIT wants a code or something else needs you. Details: [xSiTe's README](../xsite/README.md#signing-in-again-by-itself).
 
-**Moving from `RBS/deploy`:** stop it first with `RBS/deploy/rbs.sh down`. Two copies of one bot clash.
-
 ## Updating
 
 In a git clone:

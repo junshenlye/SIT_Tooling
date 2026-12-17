@@ -7,7 +7,6 @@ import { loadCredentials, onHome, signIn } from './login.js';
 import { apiRoot, collect, content, pageGet } from './collect.js';
 import { pageFile, saveFiles } from './download.js';
 import { readForums, writeForums } from './forums.js';
-import { sendReply } from './post.js';
 import { isCurrent, readModules } from './modules.js';
 import { folderFor, writeSnapshot } from './snapshot.js';
 
@@ -190,11 +189,5 @@ export async function allForums({ snapshotDir = SNAPSHOT_DIR, progress = () => {
     return { modules: current.length, failed };
   }, options);
 }
-
-// One reply, sent once. See core/post.js for what each failure means.
-export const reply = (draft, options) => signedInOnly(async page => {
-  const get = pageGet(page);
-  return sendReply(page, await apiRoot(get), draft);
-}, options);
 
 export const signOut = ({ sessionFile = SESSION_FILE } = {}) => rm(sessionFile, { force: true });

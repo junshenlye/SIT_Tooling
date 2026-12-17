@@ -4,11 +4,9 @@ Scope: the user's own modules: snapshot, tasks, files and their text, the file c
 Layers: `core` does the work, `server` owns the browser and the session, `client` reaches it, `mcp` and `telegram`
 are thin. Forum posts name classmates, and `snapshot/` is personal data: read it only when the user asks about it.
 
-- xSiTe is only read. Code for posting a forum reply is still in `core/post.js`, `core/drafts.js` and the server, but
-  neither the bot nor MCP offers it. Do not connect it again or add any other write unless the user asks. If they do:
+- xSiTe is only read. Add no writes unless the user asks. If forum replies come back (the old code is in git history):
   only the user sends a reply, after a second tap, a post is never retried, and MCP never gets a way to post.
-- Never give MCP a way to sign in. Never run `login` or post a reply yourself, and never ask for or enter the user's
-  password or code.
+- Never give MCP a way to sign in. Never run `login` yourself, and never ask for or enter the user's password or code.
 - The password goes only to `LOGIN_HOST`, once per sign-in. The Telegram bot may pass on a sign-in code and must not
   keep it. Do not store the authenticator secret.
 - The only automatic sign-in is `core/autosignin.js`, off by default: one password attempt for an expired session,

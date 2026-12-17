@@ -1,7 +1,7 @@
 # xSiTe
 
 Lecture files, grades, deadlines, announcements and forums from xSiTe: ask a model about them, and open the files
-from Telegram. It only reads xSiTe. Code for posting a forum reply is still in `core/`, but nothing offers it.
+from Telegram. It only reads xSiTe.
 
 | Folder | What it does |
 | --- | --- |
