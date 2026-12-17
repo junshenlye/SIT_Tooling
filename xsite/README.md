@@ -1,7 +1,7 @@
 # xSiTe
 
-Tasks, grades, deadlines, announcements, files and forums from xSiTe, for you and for a model you choose.
-It only reads xSiTe. The code for posting a confirmed forum reply is still in `core/`, but nothing offers it now.
+Lecture files, grades, deadlines, announcements and forums from xSiTe: ask a model about them, and open the files
+from Telegram. It only reads xSiTe. Code for posting a forum reply is still in `core/`, but nothing offers it.
 
 | Folder | What it does |
 | --- | --- |
@@ -13,7 +13,7 @@ It only reads xSiTe. The code for posting a confirmed forum reply is still in `c
 | `cli/` | the same reading from a terminal |
 
 [`deploy/`](../deploy/README.md) runs it as a service with a Claude connector. The rest of this page runs it on
-its own. **Posting a reply has never been tried against the real xSiTe.**
+its own.
 
 ## From your phone
 
@@ -58,8 +58,8 @@ When a refresh, a download, a forum reading or a status check finds that the sav
 - If the password is rejected, or sign-in stops at any other step, you get one message and nothing more is tried.
 
 There is at most one attempt for each expired session and at most one every 30 minutes, however many times a model
-asks. If SIT could not be reached at all, so no password was typed, it may try again after 15 minutes. Posting a reply
-never signs in by itself, nor does anything after `logout`. What it has already tried is kept in `auto-signin.json`
+asks. If SIT could not be reached at all, so no password was typed, it may try again after 15 minutes. Nothing signs in
+by itself after `logout`. What it has already tried is kept in `auto-signin.json`
 beside the session.
 
 ## Modules
@@ -118,11 +118,13 @@ and **Recent**, the last 15 files you or a model opened. Saved files are never c
 
     claude mcp add sit-xsite -- node /absolute/path/to/SIT_Tooling/xsite/mcp/server.js
 
-Then ask in plain words: *"What's due this week?"*, *"Get the INF1001 lab files and summarise the latest one."*
+Then ask in plain words: *"What did I miss on the forums?"*, *"Get the INF1001 lab files and summarise the latest one."*
 
 | Tool | Does | Contacts xSiTe |
 | --- | --- | :---: |
-| `xsite_overview`, `xsite_module` | Read the last snapshot | no |
+| `xsite_overview`, `xsite_module`, `xsite_tasks` | Read the last snapshot | no |
+| `xsite_read_file` | The text of a downloaded file | only if the file was cleared |
+| `xsite_forum_activity` | Replies and new posts, from the last reading | no |
 | `xsite_refresh` | Take a new snapshot | yes |
 | `xsite_download` | Save one module's new files | yes |
 | `xsite_forums` | Read one module's forums, list threads | yes |
@@ -131,8 +133,8 @@ Then ask in plain words: *"What's due this week?"*, *"Get the INF1001 lab files 
 | `xsite_status` | Is the sign-in still good? | yes |
 
 It cannot sign in, and never sees your password or code: when the session expires, run `node cli/xsite.js login`
-yourself, or see [Signing in again by itself](#signing-in-again-by-itself). It runs on your computer,
-so from a phone you need a way into a session there, such as Claude Code Remote Control. What the model reads,
+yourself, or see [Signing in again by itself](#signing-in-again-by-itself). The command above runs it on your computer;
+to use it from the Claude app on a phone, run it as a service with [`deploy/`](../deploy/README.md). What the model reads,
 including your marks, is sent to that model.
 
 ## What xSiTe hands over

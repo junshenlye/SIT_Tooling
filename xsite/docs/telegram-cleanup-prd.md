@@ -1,6 +1,6 @@
 # PRD: a smaller xSiTe Telegram bot
 
-Status: approved, with the file cache added. Built and tested with fakes; not deployed.
+Status: approved, with the file cache added. Built and deployed on 18 Dec 2026. Kept as a record of the decision; the README describes what it does now.
 
 ## Problem
 

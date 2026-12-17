@@ -2,7 +2,7 @@
 #
 #   cloudflared  the way in from the internet
 #   claude       what Claude talks to. No SIT password; it cannot sign in, post, book or cancel
-#   telegram     what you talk to. It can post and book when you tap. No SIT password
+#   telegram     what you talk to. It can book when you tap, and pass on a sign-in code. No SIT password
 #   core         signs in to SIT and does the work. The only one with your password
 name: sit
 
@@ -72,7 +72,7 @@ services:
       RBS_BOT_URL: http://127.0.0.1:8790
       XSITE_BOT_URL: http://127.0.0.1:8791
     volumes:
-      # Only the two tokens that allow booking and posting. No password, no cookies.
+      # Only the tokens for booking and for signing in to xSiTe. No password, no cookies.
       - ./data/rbs/book-token:/data/rbs/book-token:ro
       - ./data/xsite/owner-token:/run/secrets/owner-token:ro
     networks: [telegram-core]

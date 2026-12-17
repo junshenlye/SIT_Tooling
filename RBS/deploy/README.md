@@ -1,5 +1,8 @@
 # Homelab
 
+> This is the older setup for RBS on its own. To run RBS and xSiTe together, which is what is in use, see
+> [../../deploy/README.md](../../deploy/README.md). Do not run both: two copies of one bot clash.
+
 Needs Docker with Compose. Run from the `RBS` folder on the server.
 
     cp .env.example .env && chmod 600 .env    # then edit it on the server

@@ -11,7 +11,7 @@ Self-hosted tools that cut the clicking out of everyday systems at the Singapore
 
 | Folder | System | What you get | State |
 | --- | --- | --- | --- |
-| [**RBS**](RBS/) | Resource Booking System, discussion rooms | Find, book and cancel from Telegram or an AI agent | In daily use on a laptop |
+| [**RBS**](RBS/) | Resource Booking System, discussion rooms | Find, book and cancel rooms and sports facilities from Telegram or an AI agent | In use on a home server |
 | [**xsite**](xsite/) | xSiTe, the learning site | Ask Claude about lectures, grades and forums; open lecture files from Telegram | In use on a home server |
 | [IN4SIT](IN4SIT/) | IN4SIT | | Not started |
 
@@ -21,7 +21,7 @@ Self-hosted tools that cut the clicking out of everyday systems at the Singapore
 
 - **One user, your own credentials.** Do not hold other people's passwords.
 - **Secrets stay on your machine.** Settings files are git-ignored; only `*.example` templates are committed.
-- **Gentle on the real systems.** One request at a time, and nothing runs unless you ask.
+- **Gentle on the real systems.** One request at a time. The only thing that runs unasked is one reading of xSiTe each morning.
 - **Honest answers.** An unclear result is reported as unclear, never as success.
 - **Nothing changes without your yes.** Booking and cancelling each take an explicit confirmation. xSiTe is only read.
 
@@ -95,7 +95,7 @@ One folder per system, and it owns everything for that system: code, tests, docs
 Systems do not import from each other. Only repository-wide rules and the shared server setup in [deploy/](deploy/)
 live at the root.
 
-    RBS/        discussion room booking
+    RBS/        room and facility booking
     xsite/      xSiTe lectures, files, grades and forums
     IN4SIT/     not started
     deploy/     runs the systems together as one service (see deploy/README.md)

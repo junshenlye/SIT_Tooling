@@ -12,7 +12,7 @@ Four containers, one per responsibility. All but `cloudflared` run from the same
 | --- | --- | --- | --- |
 | `cloudflared` | the tunnel | the way in from the internet | the tunnel token |
 | `claude` | hub, RBS MCP, xSiTe MCP | what Claude can do | no SIT password, no way to book or post |
-| `telegram` | router, RBS bot, xSiTe bot | what you can do from your phone | the bot token, the booking and posting tokens |
+| `telegram` | router, RBS bot, xSiTe bot | what you can do from your phone | the bot token, the booking token, the xSiTe owner token (sign-in) |
 | `core` | RBS server, xSiTe server | signing in to SIT and doing the work | your SIT password and sessions |
 
 One Claude connector carries both systems. No port is opened on your network.
@@ -58,6 +58,27 @@ then `deploy/sit.sh up`. When the xSiTe session expires, `core` tries the passwo
 SIT wants a code or something else needs you. Details: [xSiTe's README](../xsite/README.md#signing-in-again-by-itself).
 
 **Moving from `RBS/deploy`:** stop it first with `RBS/deploy/rbs.sh down`. Two copies of one bot clash.
+
+## Updating
+
+In a git clone:
+
+```bash
+git pull
+```
+
+```bash
+deploy/sit.sh up
+```
+
+`up` rebuilds the image and restarts what changed. A plain restart keeps running the old code.
+
+If the folder on the server was copied there and has no `.git`, copy the new code in first. From a clone on your
+laptop, this replaces the code and leaves `deploy/secrets/` and `deploy/data/` alone:
+
+```bash
+git archive origin/main RBS xsite deploy ':(exclude)deploy/secrets' | ssh <server> tar -x -C SIT_Tooling
+```
 
 ## Adding another person
 
@@ -126,4 +147,4 @@ Each system keeps its own sign-in block: after a rejected password, fix `sit.env
 - `secrets/sit.env` holds your school password in plain text. Anyone with root or Docker on the machine can read it.
 - Cloudflare can see the traffic between Claude and your server, including marks and forum posts.
 - Your Cloudflare and Claude accounts are now keys to this. Turn on two-factor sign-in for both.
-- Check that SIT's IT rules allow automated sign-in and posting.
+- Check that SIT's IT rules allow automated sign-in and booking.

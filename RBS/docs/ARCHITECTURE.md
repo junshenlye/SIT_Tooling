@@ -1,5 +1,7 @@
 # RBS architecture
 
+This is RBS on its own. How it runs together with xSiTe on a server is in [deploy/](../../deploy/README.md).
+
 ```mermaid
 flowchart TB
   subgraph Laptop

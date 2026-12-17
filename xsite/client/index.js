@@ -24,7 +24,7 @@ export function createClient({ url, token, ownerToken }) {
   return new Proxy({}, { get: (_, route) => route === 'then' ? undefined : call(route) });
 }
 
-// `owner` also loads the second token, which signing in and posting need.
+// `owner` also loads the second token, which signing in needs.
 export async function connect({ owner = false, env = process.env } = {}) {
   const ownerToken = owner && env.XSITE_OWNER_TOKEN_FILE ?
     (await readFile(env.XSITE_OWNER_TOKEN_FILE, 'utf8')).trim() : undefined;
