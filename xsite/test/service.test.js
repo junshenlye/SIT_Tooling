@@ -159,6 +159,20 @@ test('the bot answers only its owner and takes a code', async () => {
   assert.ok(sent.some(([method]) => method === 'deleteMessage'));
 });
 
+test('/xsite says it is checking at once, then turns that message into the answer', async () => {
+  const sent = [];
+  let finish;
+  const xsite = { status: () => new Promise(resolve => { finish = resolve; }) };
+  const bot = createBot({ userId: 1, xsite,
+    telegram: async (method, body) => { sent.push({ method, ...body }); return { message_id: 9 }; } });
+  const done = bot.handle({ message: { text: '/xsite', chat: { id: 1, type: 'private' }, from: { id: 1 } } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(sent, [{ method: 'sendMessage', chat_id: 1, text: 'Checking xSiTe…' }]);
+  finish({ state: 'active' });
+  await done;
+  assert.deepEqual([sent[1].method, sent[1].message_id, sent[1].text], ['editMessageText', 9, 'xSiTe: Signed in.']);
+});
+
 test('the bot has no way left to post a reply', async () => {
   const calls = [];
   const xsite = new Proxy({}, { get: (_, route) => async () => calls.push(route) });

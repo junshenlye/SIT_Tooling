@@ -71,11 +71,16 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     refresh,
     signin: signIn,
     async xsite(chat) {
-      const { state, last, message } = await xsite.status({});
+      // Checking opens a browser and loads xSiTe, which takes a while, so say something first.
+      const waiting = (await telegram('sendMessage', { chat_id: chat, text: 'Checking xSiTe…' }))?.message_id;
+      const { state, last, message } = await xsite.status({}).catch(async error => {
+        if (waiting) await telegram('deleteMessage', { chat_id: chat, message_id: waiting }).catch(() => {});
+        throw error;
+      });
       const words = { active: 'Signed in.', renewed: 'Signed in.', busy: 'Busy reading or signing in.',
         none: 'Not signed in.', expired: 'Signed out.' }[state] ?? `Session: ${state}.`;
       const read = !last ? '' : last.state === 'done' ? `\nLast read: ${when(last.at)}` : `\n${refreshWords(last)}`;
-      await say(chat, `xSiTe: ${words}${message ? `\n${message}` : ''}${read}`,
+      await menu(chat, waiting, `xSiTe: ${words}${message ? `\n${message}` : ''}${read}`,
         [[button('Sign in', 'signin'), button('Refresh', 'refresh')]]);
     },
     async files(chat, _, message) {
