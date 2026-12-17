@@ -82,7 +82,7 @@ The agent session is separate from Telegram: you approve in that session, nothin
 
 Call the server API. Never open RBS yourself: the server's queue is the only lock.
 
-`POST /v1/{status,login,logout,find,schedule,overview,check,book,cancel,bookings,plan,earliest}` with `Authorization: Bearer <token>` and a JSON body.
+`POST /v1/{health,status,login,logout,find,schedule,overview,check,book,cancel,bookings,plan,earliest}` with `Authorization: Bearer <token>` and a JSON body.
 
 ## Failure screens
 

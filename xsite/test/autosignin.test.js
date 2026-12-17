@@ -53,8 +53,7 @@ function setup({ flag = 'on.env' } = {}) {
       signedIn();
     } });
   const auto = make();
-  const drafts = { move: async () => ({}) };
-  return { sit, auto, make, file, service: createService({ xsite, auto, drafts, patience: 2000 }) };
+  return { sit, auto, make, file, service: createService({ xsite, auto, patience: 2000 }) };
 }
 const get = service => service.download({ module: 'networks' });
 
@@ -87,12 +86,6 @@ test('no saved session, for example after logout, is left alone', async () => {
   const xsite = { download: async () => { throw new XsiteError('LOGIN_REQUIRED', 'none'); } };
   await assert.rejects(get(createService({ xsite, auto: { ...auto, signIn: () => assert.fail('no attempt') } })),
     { code: 'LOGIN_REQUIRED' });
-});
-
-test('posting a reply never signs in by itself', async () => {
-  const { sit, service } = setup();
-  await assert.rejects(service.post({ id: 'd1' }), { code: 'LOGIN_REQUIRED' });
-  assert.equal(sit.attempts, 0);
 });
 
 test('when SIT wants a code: one attempt, one message, and every caller is told to wait', async () => {

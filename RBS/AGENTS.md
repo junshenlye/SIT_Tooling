@@ -1,6 +1,6 @@
 # RBS agent guide
 
-Scope: the RBS facilities a student can book: discussion rooms, and the other kinds in `shared/kinds.js`. The only changes to RBS are booking and cancelling, from the Telegram bot or MCP.
+Scope: the RBS facilities a student can book: discussion rooms, and the other kinds in `shared/kinds.js`. The only changes to RBS are booking and cancelling, from the Telegram bot or MCP on the same computer. MCP served remotely (`mcp/http.js`) only reads.
 
 Using the tools:
 - Dates `YYYY-MM-DD`, Singapore time, on the hour or half hour.

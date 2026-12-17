@@ -1,4 +1,4 @@
-// The server, drafts, file text and the bot, with a made-up snapshot and a fake xSiTe. Nothing is real.
+// The server, file text and the bot, with a made-up snapshot and a fake xSiTe. Nothing is real.
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { once } from 'node:events';
@@ -7,9 +7,6 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { strToU8, zipSync } from 'fflate';
 import { createClient } from '../client/index.js';
-import { XsiteError } from '../core/config.js';
-import { createDrafts } from '../core/drafts.js';
-import { sendReply } from '../core/post.js';
 import { createHttpServer } from '../server/http.js';
 import { createService } from '../server/service.js';
 import { createBot, untilHour } from '../telegram/bot.js';
@@ -41,8 +38,7 @@ before(async () => {
 });
 after(() => rm(directory, { recursive: true, force: true }));
 
-const make = (xsite = {}, name = 'drafts.json') => createService({ xsite, root, now: () => NOW,
-  drafts: createDrafts({ file: join(directory, name) }), patience: 50 });
+const make = (xsite = {}) => createService({ xsite, root, now: () => NOW, patience: 50 });
 
 test('tasks lists what is unfinished, ahead and just past', async () => {
   const text = await make().tasks();
@@ -62,41 +58,6 @@ test('reads the text in Word and PowerPoint files, only ones that are listed', a
   assert.match(await service.read({ module: 'networks', file: 'brief' }), /Build a & test\nSecond/);
   assert.match(await service.read({ module: 'networks', file: 'slides.pptx' }), /--- slide 1 ---\nRouting/);
   await assert.rejects(service.read({ module: 'networks', file: '../data.json' }), { code: 'NO_SUCH_FILE' });
-});
-
-test('a draft is posted once, and a doubtful result is never retried', async () => {
-  const sent = [];
-  let outcome = () => ({ postId: 99 });
-  const service = make({ reply: async draft => { sent.push(draft); return outcome(); } }, 'post.json');
-  const draft = await service.draft({ module: 'networks', thread: 10, post: 12, text: 'Thanks' });
-  assert.deepEqual([draft.parent, draft.forumId, draft.topicId, draft.moduleId, draft.subject],
-    [12, 4, 5, '77', 'Re: Week 3']);
-  assert.equal(sent.length, 0);
-  assert.deepEqual(await service.post({ id: draft.id }), { state: 'posted', postId: 99 });
-  await assert.rejects(service.post({ id: draft.id }), { code: 'NO_SUCH_DRAFT' });
-
-  const second = await service.draft({ module: 'networks', thread: 10, text: 'Again' });
-  outcome = () => { throw new XsiteError('NOT_SENT', 'no token'); };
-  await assert.rejects(service.post({ id: second.id }), { code: 'NOT_SENT' });
-  outcome = () => { throw new XsiteError('UNKNOWN_OUTCOME', 'dropped'); };
-  await assert.rejects(service.post({ id: second.id }), { code: 'UNKNOWN_OUTCOME' });
-  await assert.rejects(service.post({ id: second.id }), { code: 'NO_SUCH_DRAFT' });
-  assert.equal(sent.length, 3);
-  assert.equal((await service.drafts())[0].state, 'unknown');
-});
-
-test('the reply request carries the token, and its answer is judged carefully', async () => {
-  const draft = { moduleId: '77', forumId: 4, topicId: 5, parent: 12, subject: 'Re: x', text: 'hi' };
-  let seen;
-  const page = status => ({ evaluate: async (_, argument) => { seen = argument; return { status, id: 1 }; } });
-  assert.deepEqual(await sendReply(page(200), '/d2l/api/le/1.90', draft), { postId: 1 });
-  assert.equal(seen.url, '/d2l/api/le/1.90/77/discussions/forums/4/topics/5/posts/');
-  assert.deepEqual(JSON.parse(seen.body), { ParentPostId: 12, Subject: 'Re: x',
-    Message: { Content: 'hi', Type: 'Text' }, IsAnonymous: false });
-  await assert.rejects(sendReply(page(-1), '', draft), { code: 'NOT_SENT' });
-  await assert.rejects(sendReply(page(403), '', draft), { code: 'REFUSED' });
-  await assert.rejects(sendReply(page(500), '', draft), { code: 'UNKNOWN_OUTCOME' });
-  await assert.rejects(sendReply(page(0), '', draft), { code: 'UNKNOWN_OUTCOME' });
 });
 
 test('signing in asks for the code and passes it on once', async () => {
@@ -121,20 +82,22 @@ test('a long refresh answers "running" instead of holding the caller', async () 
   assert.equal((await service.refresh()).state === 'failed', false);
 });
 
-test('only the owner token can sign in or post', async t => {
-  const server = createHttpServer({ service: make({}, 'http.json'), token: 't'.repeat(32), ownerToken: 'o'.repeat(32) });
+test('only the owner token can sign in', async t => {
+  const server = createHttpServer({ service: make(), token: 't'.repeat(32), ownerToken: 'o'.repeat(32) });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => server.close());
   const url = `http://127.0.0.1:${server.address().port}`;
   const model = createClient({ url, token: 't'.repeat(32) });
   assert.match(await model.tasks(), /Lab 2/);
-  for (const route of ['login', 'code', 'post', 'discard']) {
+  for (const route of ['login', 'code', 'notice']) {
     await assert.rejects(model[route]({}), { code: 'OWNER_ONLY' });
   }
   await assert.rejects(createClient({ url, token: 'x'.repeat(32) }).tasks(), { code: 'UNAUTHORIZED' });
   const owner = createClient({ url, token: 't'.repeat(32), ownerToken: 'o'.repeat(32) });
-  await assert.rejects(owner.post({ id: 'none' }), { code: 'NO_SUCH_DRAFT' });
+  assert.equal(await owner.notice({}), null);
+  // There is no way to write to xSiTe, even with the owner token.
+  for (const route of ['draft', 'post']) await assert.rejects(owner[route]({}), { code: 'NOT_FOUND' });
 });
 
 test('the bot answers only its owner and takes a code', async () => {

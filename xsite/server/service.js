@@ -3,7 +3,6 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { activity, tasks } from '../core/agenda.js';
 import { describe } from '../core/catalog.js';
 import { SNAPSHOT_DIR, XsiteError } from '../core/config.js';
-import { createDrafts } from '../core/drafts.js';
 import { filePath, listFiles, readText } from '../core/files.js';
 import { index } from '../core/forums.js';
 import { findModule, readModule, readOverview, readThread } from '../core/library.js';
@@ -16,8 +15,7 @@ import { folderFor } from '../core/snapshot.js';
 const CODE_WAIT = 3 * 60_000;
 const SEND_LIMIT = 48 * 1024 * 1024; // Telegram refuses bigger documents from a bot.
 
-export function createService({ xsite = session, root = SNAPSHOT_DIR, drafts = createDrafts(),
-  now = Date.now, patience = 45_000, auto, days = keepDays() } = {}) {
+export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date.now, patience = 45_000, auto, days = keepDays() } = {}) {
   const shelf = createShelf(root, now);
   // One browser at a time: two would write the saved session and the snapshot over each other.
   let queue = Promise.resolve();
@@ -28,7 +26,7 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, drafts = c
   };
 
   // If the session has expired and automatic sign-in is on: sign in, then run the task once more.
-  // Call inside inTurn. Never for posting a reply.
+  // Call inside inTurn.
   async function signedIn(task) {
     try {
       return await task();
@@ -135,7 +133,6 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, drafts = c
       return readText(folder, name, Math.max(0, Number(offset) || 0));
     },
     thread: ({ module, thread }) => readThread(module, thread, root),
-    drafts: () => drafts.waiting(),
     // What /files shows. `module` in each answer is the folder name, which names one module exactly.
     async shelf() {
       const all = await folders();
@@ -186,11 +183,7 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, drafts = c
     forums: ({ module }) => inTurn(() => signedIn(async () =>
       index(await xsite.forums({ match: String(module ?? ''), snapshotDir: root }), 40))),
 
-    // Writing a reply down. Nothing is sent.
-    draft: async ({ module, thread, post, text }) =>
-      drafts.add({ folder: await moduleFolder(module), thread, post, text }),
-
-    // For the owner only: these sign in, or act in your name.
+    // For the owner only.
     async login() {
       signing ??= startSignIn();
       return Promise.race([signing.asked, signing.done]);
@@ -203,21 +196,5 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, drafts = c
     },
     // A message for the owner from the automatic sign-in, if one is waiting.
     notice: async ({ seen }) => (await auto?.notice(seen)) ?? null,
-    discard: async ({ id }) => drafts.move(id, ['draft', 'unknown', 'sending'], 'discarded'),
-    async post({ id }) {
-      const draft = await drafts.move(id, ['draft'], 'sending');
-      try {
-        const sent = await inTurn(() => xsite.reply(draft));
-        await drafts.move(id, ['sending'], 'posted');
-        return { state: 'posted', ...sent };
-      } catch (error) {
-        // Only a failure that proves nothing was sent lets the draft be tried again.
-        const unsent = ['NOT_SENT', 'REFUSED', 'LOGIN_REQUIRED', 'PORTAL_UNAVAILABLE', 'BROWSER_FAILED']
-          .includes(error.code);
-        await drafts.move(id, ['sending'], unsent ? 'draft' : 'unknown', error.code);
-        if (unsent) throw error;
-        throw new XsiteError('UNKNOWN_OUTCOME', 'The reply may or may not have been posted. Check the forum.');
-      }
-    },
   };
 }
