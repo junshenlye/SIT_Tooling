@@ -5,7 +5,7 @@ It only reads xSiTe. The code for posting a confirmed forum reply is still in `c
 
 | Folder | What it does |
 | --- | --- |
-| `core/` | sign-in, reading xSiTe, the snapshot, file text, drafts, the one reply request |
+| `core/` | sign-in, reading xSiTe, the snapshot, file text, the file cache |
 | `server/` | owns the browser and the saved session; everything goes through `service.js` |
 | `client/` | how the other layers reach the server |
 | `mcp/` | tools for a model: read, and put files under Saved; never sign in or post |
@@ -14,6 +14,24 @@ It only reads xSiTe. The code for posting a confirmed forum reply is still in `c
 
 [`deploy/`](../deploy/README.md) runs it as a service with a Claude connector. The rest of this page runs it on
 its own. **Posting a reply has never been tried against the real xSiTe.**
+
+## From your phone
+
+```text
+/files                                /xsite
+ ├─ ⭐ Saved    kept by Claude         Checking xSiTe…
+ ├─ 🕘 Recent   last 15 opened          └─ Signed in. Last read: today 08:00
+ └─ Programming Fundamentals               [ Sign in ]  [ Refresh ]
+     ├─ Lectures
+     │   ├─ Week 1 Introduction · PDF   <- tap, and the file lands in the chat
+     │   └─ Week 2 Control Flow · PDF
+     ├─ Tutorials
+     ├─ Labs
+     ├─ Assignments
+     └─ Other
+```
+
+Every morning it reads xSiTe by itself, and messages you only if it needs a sign-in or the reading failed.
 
 ## Sign in
 

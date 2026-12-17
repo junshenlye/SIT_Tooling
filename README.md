@@ -12,7 +12,7 @@ Self-hosted tools that cut the clicking out of everyday systems at the Singapore
 | Folder | System | What you get | State |
 | --- | --- | --- | --- |
 | [**RBS**](RBS/) | Resource Booking System, discussion rooms | Find, book and cancel from Telegram or an AI agent | In daily use on a laptop |
-| [**xsite**](xsite/) | xSiTe, the learning site | Tasks, grades, files and forums from Claude or Telegram; replies drafted by a model, posted by you | New |
+| [**xsite**](xsite/) | xSiTe, the learning site | Ask Claude about lectures, grades and forums; open lecture files from Telegram | In use on a home server |
 | [IN4SIT](IN4SIT/) | IN4SIT | | Not started |
 
 **Start here: [RBS/README.md](RBS/README.md) or [xsite/README.md](xsite/README.md)**
@@ -23,7 +23,34 @@ Self-hosted tools that cut the clicking out of everyday systems at the Singapore
 - **Secrets stay on your machine.** Settings files are git-ignored; only `*.example` templates are committed.
 - **Gentle on the real systems.** One request at a time, and nothing runs unless you ask.
 - **Honest answers.** An unclear result is reported as unclear, never as success.
-- **Nothing changes without your yes.** Booking, cancelling and posting a forum reply each take an explicit confirmation.
+- **Nothing changes without your yes.** Booking and cancelling each take an explicit confirmation. xSiTe is only read.
+
+## What you can do
+
+| You want to | Do this |
+| --- | --- |
+| Know what you missed | Ask Claude: *"what did I miss on the forums?"* |
+| Understand a lecture or lab sheet | Ask Claude: *"explain the week 3 slides"* |
+| Keep a file handy on your phone | Ask Claude: *"keep the assignment brief"* |
+| Open a lecture file | Telegram: `/files`, then tap module, category, file |
+| Sign in to xSiTe or read it again | Telegram: `/xsite` |
+| Book a room or court | Telegram: `/book` |
+
+How a file gets to your phone:
+
+```mermaid
+flowchart LR
+    sit[(xSiTe)] -->|download| cache["Files on your server<br/>one folder per module"]
+    claude([Claude]) -->|reads| cache
+    claude -->|"'keep this'"| saved["Saved<br/>never cleared"]
+    cache --> saved
+    cache -->|"you or Claude open it"| recent["Recent<br/>last 15"]
+    cache -->|"unread for 3 days"| gone["Cleared<br/>downloaded again when tapped"]
+    saved --> files["Telegram /files"]
+    recent --> files
+    cache -->|"sorted by file name"| files
+    files --> phone([Your phone])
+```
 
 ## How it fits together
 
@@ -34,10 +61,10 @@ flowchart TB
     phone([Telegram app]) <--> tg[Telegram]
 
     subgraph xsite ["xsite/"]
-        xmcp["mcp/<br/>read and draft"] --> xclient["client/"]
-        xbot["telegram/<br/>sign in, post, files"] --> xclient
+        xmcp["mcp/<br/>read, save files for you"] --> xclient["client/"]
+        xbot["telegram/<br/>/files, /xsite"] --> xclient
         xclient -- HTTP --> xserver["server/<br/>one browser, one queue"]
-        xserver --> xcore["core/<br/>sign-in, snapshot, forums, files, drafts"]
+        xserver --> xcore["core/<br/>sign-in, snapshot, forums, files, file cache"]
         xcli["cli/"] --> xcore
         xmcp -. on a laptop .-> xserver
     end
@@ -69,7 +96,7 @@ Systems do not import from each other. Only repository-wide rules and the shared
 live at the root.
 
     RBS/        discussion room booking
-    xsite/      xSiTe tasks, files, forums and replies
+    xsite/      xSiTe lectures, files, grades and forums
     IN4SIT/     not started
     deploy/     runs the systems together as one service (see deploy/README.md)
     AGENTS.md   rules for AI agents (and people) changing this repository
