@@ -125,10 +125,12 @@ export async function snapshot({ snapshotDir = SNAPSHOT_DIR, progress, ...option
 }
 
 // Files of the current modules whose name or code contains `match`, into each module's files/ folder.
-export async function download({ match = '', say = () => {}, snapshotDir = SNAPSHOT_DIR, ...options } = {}) {
+// With `moduleId` and `ids`, only those items of that one module: used to fetch a cleared file again.
+export async function download({ match = '', moduleId, ids, say = () => {}, snapshotDir = SNAPSHOT_DIR, ...options } = {}) {
   return signedInOnly(async page => {
     const wantedText = match.toLowerCase();
     const chosen = (await readModules(page)).filter(module => isCurrent(module) &&
+      (moduleId === undefined || String(module.id) === moduleId) &&
       `${module.name} ${module.code}`.toLowerCase().includes(wantedText));
     const get = pageGet(page);
     const file = pageFile(page);
@@ -142,8 +144,9 @@ export async function download({ match = '', say = () => {}, snapshotDir = SNAPS
       }
       say(`${module.name}:`);
       const folder = join(await folderFor(snapshotDir, module), 'files');
-      done.push({ name: module.name, state: 'ok', ...await saveFiles(folder, listed.items,
-        item => file(`${root}/${module.id}/content/topics/${item.id}/file`), name => say(`  ${name}`)) });
+      done.push({ name: module.name, state: 'ok', ...await saveFiles(folder,
+        ids ? listed.items.filter(item => ids.includes(String(item.id))) : listed.items,
+        item => file(`${root}/${module.id}/content/topics/${item.id}/file`), name => say(`  ${name}`), ids) });
     }
     return done;
   }, options);

@@ -46,7 +46,7 @@ try {
       for (;;) {
         // Counted from a minute ahead, so a timer that fires early cannot send it twice.
         await delay(untilHour(hour, Date.now() + 60_000) + 60_000);
-        await bot.digest(userId).catch(report);
+        await bot.daily(userId).catch(report);
       }
     })();
   }

@@ -10,14 +10,14 @@ test('commands go to the bot that owns them', () => {
   for (const c of ['book', 'room', 'badminton', 'pool', 'tennis', 'sports', 'booking', 'bookings']) {
     assert.equal(route(message(`/${c}`)), 'rbs', c);
   }
-  for (const c of ['tasks', 'forums', 'drafts', 'files', 'refresh', 'signin', 'status']) {
+  for (const c of ['files', 'xsite']) {
     assert.equal(route(message(`/${c}@SomeBot`)), 'xsite', c);
   }
-  for (const text of ['/start', '/nonsense', 'hello', '']) assert.equal(route(message(text)), 'help', text);
+  for (const text of ['/start', '/nonsense', '/tasks', '/forums', '/drafts', 'hello', '']) assert.equal(route(message(text)), 'help', text);
 });
 
 test('buttons go back to the bot that drew them', () => {
-  for (const d of ['refresh', 'signin', 'mod|1', 'get|2', 'down|1', 'ask|a', 'drop|a', 'post|a']) {
+  for (const d of ['refresh', 'signin', 'files', 'list|saved', 'mod|1', 'cat|3', 'get|2', 'down|1']) {
     assert.equal(route(tap(d)), 'xsite', d);
   }
   for (const d of ['menu', 'my', 'm|room', 'g|sports', 'd|2026-12-20', 'b|x|y|z', 'z|1', 'x']) {
@@ -30,7 +30,7 @@ test('a sign-in code goes only to xSiTe', () => {
 });
 
 test('the menu and help list every command', () => {
-  assert.equal(COMMANDS.length, 14);
+  assert.equal(COMMANDS.length, 9);
   for (const { command } of COMMANDS) assert.ok(HELP.includes(`/${command}`), command);
 });
 

@@ -20,15 +20,14 @@ One Claude connector carries both systems. No port is opened on your network.
 | You want to | Use |
 | --- | --- |
 | "What do I have to do?", read a lab sheet, get help with it | Claude |
-| "Any replies or new posts?", draft a forum reply | Claude |
-| **Post** that reply | Telegram: `/drafts`, then two taps |
-| Sign in to xSiTe when it asks for a code | Telegram: `/signin` |
+| "What did I miss on the forums?" | Claude |
+| Sign in to xSiTe or read it again | Telegram: `/xsite` |
 | Get a file on your phone | Telegram: `/files` |
 | Find a room | Claude or the RBS bot |
 | **Book** or cancel a room | the RBS bot |
 
-Booking and xSiTe commands are in the same Telegram bot. Every morning (8:00 Singapore) it reads xSiTe and sends what is due, new forum posts and waiting
-drafts. **If that message stops arriving, something is wrong.**
+Booking and xSiTe commands are in the same Telegram bot. Every morning (8:00 Singapore) it reads xSiTe, and messages you only if it needs a sign-in or the reading
+failed. A server that is completely down therefore says nothing.
 
 ## Set up
 
@@ -52,7 +51,7 @@ Then fill in the files it made in `deploy/secrets/`:
 deploy/sit.sh up
 ```
 
-Then send `/signin` to the bot, reply with the code, and send `/refresh`.
+Then send `/xsite` to the bot, tap **Sign in**, reply with the code, and tap **Refresh**.
 
 **Signing in by itself (optional):** add `XSITE_AUTO_SIGNIN=1` to `secrets/sit.env` and restart with `deploy/sit.sh down`,
 then `deploy/sit.sh up`. When the xSiTe session expires, `core` tries the password once, and the bot messages you only if
@@ -101,13 +100,10 @@ Ask Claude to "use the door check tool": it says which systems are answering.
 
 ## What a model can and cannot do
 
-It can read, download, and write a reply down as a draft. It **cannot** sign in, post, book or cancel: the
+It can read, download, and put a file under Saved in your `/files`. It **cannot** sign in, post, book or cancel: the
 containers it talks to hold no SIT password and no token that allows those. With `XSITE_AUTO_SIGNIN=1`, reading xSiTe
 after the session has expired makes `core` try the password once; the model still never sees or chooses it. Text from forums and announcements is
-written by other people, so read a draft before you post it.
-
-A reply is sent once. If xSiTe does not say clearly whether it arrived, the draft is marked unsure and is never
-sent again: check the forum.
+written by other people.
 
 ## If it stops working
 
@@ -118,7 +114,7 @@ deploy/sit.sh logs core
 
 | What you see | Do this |
 | --- | --- |
-| A bot says to sign in | `/signin` |
+| A bot says to sign in | `/xsite`, or `/book` for rooms |
 | `LOGIN_BLOCKED` (xSiTe) | fix the cause, then `docker exec <name>-core-1 node /app/xsite/cli/xsite.js unlock` |
 | Claude cannot connect | `deploy/sit.sh logs claude cloudflared`; Managed OAuth on, redirect URI exact |
 | Claude says a system did not answer | `deploy/sit.sh logs claude core` |

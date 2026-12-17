@@ -1,19 +1,19 @@
 # xSiTe
 
 Tasks, grades, deadlines, announcements, files and forums from xSiTe, for you and for a model you choose.
-It writes one thing only: a forum reply that you have read and confirmed.
+It only reads xSiTe. The code for posting a confirmed forum reply is still in `core/`, but nothing offers it now.
 
 | Folder | What it does |
 | --- | --- |
 | `core/` | sign-in, reading xSiTe, the snapshot, file text, drafts, the one reply request |
 | `server/` | owns the browser and the saved session; everything goes through `service.js` |
 | `client/` | how the other layers reach the server |
-| `mcp/` | tools for a model: read and draft, never sign in or post |
-| `telegram/` | your controls: sign-in code, posting, files, the morning message |
+| `mcp/` | tools for a model: read, and put files under Saved; never sign in or post |
+| `telegram/` | your controls: `/files` and `/xsite`, the sign-in code, the daily reading |
 | `cli/` | the same reading from a terminal |
 
 [`deploy/`](../deploy/README.md) runs it as a service with a Claude connector. The rest of this page runs it on
-its own. **Posting a reply has not yet been tried against the real xSiTe.**
+its own. **Posting a reply has never been tried against the real xSiTe.**
 
 ## Sign in
 
@@ -36,7 +36,7 @@ When a refresh, a download, a forum reading or a status check finds that the sav
 
 - The server tries your username and password once. If that is enough, the operation carries on.
 - If SIT wants a code, the server stops there and your bot sends you one message with a **Sign in** button. Tap it
-  and reply with the code, as with `/signin`. Until you do, callers are told it is waiting for your code on Telegram.
+  and reply with the code, as with `/xsite`. Until you do, callers are told it is waiting for your code on Telegram.
 - If the password is rejected, or sign-in stops at any other step, you get one message and nothing more is tried.
 
 There is at most one attempt for each expired session and at most one every 30 minutes, however many times a model
@@ -82,6 +82,20 @@ video or audio, nothing over 100 MB, and not links, SCORM lessons or `ContentSer
 are skipped. A changed file is saved as a new copy, so your own notes are never overwritten. These files come
 from other people: open them as you would any download.
 
+### Clearing old files
+
+Set `XSITE_KEEP_DAYS=3` on the server process (the service in [`deploy/`](../deploy/README.md) does) and downloaded files
+that have not been read for three days are deleted after the next refresh. They stay listed, and reading one fetches it
+again. Only modules that are still open on xSiTe are cleared, but **a file cleared before its module closes cannot be
+fetched afterwards**. Leave it unset to keep everything.
+
+### Saved and recent files
+
+In Telegram, `/files` lists your modules, each split into lectures, tutorials, labs, assignments and other, going by
+the file names. Above them are **Saved**, files a model put there with `xsite_pin_file` ("keep the assignment brief"),
+and **Recent**, the last 15 files you or a model opened. Saved files are never cleared. Both lists are in
+`snapshot/.shelf.json`.
+
 ## Use it from a model (MCP)
 
     claude mcp add sit-xsite -- node /absolute/path/to/SIT_Tooling/xsite/mcp/server.js
@@ -95,6 +109,7 @@ Then ask in plain words: *"What's due this week?"*, *"Get the INF1001 lab files 
 | `xsite_download` | Save one module's new files | yes |
 | `xsite_forums` | Read one module's forums, list threads | yes |
 | `xsite_thread` | One thread with its replies | no |
+| `xsite_pin_file` | Put a file under Saved in `/files`, or take it off | only if the file was cleared |
 | `xsite_status` | Is the sign-in still good? | yes |
 
 It cannot sign in, and never sees your password or code: when the session expires, run `node cli/xsite.js login`

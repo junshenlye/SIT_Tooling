@@ -92,6 +92,7 @@ services:
       XSITE_HOST: 0.0.0.0
       XSITE_DATA_DIR: /data/xsite
       XSITE_SNAPSHOT_DIR: /data/xsite/snapshot
+      XSITE_KEEP_DAYS: "3" # Downloaded files not read for this many days are cleared. Remove to keep them.
     volumes:
       - ./secrets/sit.env:/run/secrets/sit.env:ro
       - ./data/rbs:/data/rbs
