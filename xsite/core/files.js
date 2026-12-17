@@ -8,8 +8,13 @@ const MAX_BYTES = 100 * 1024 * 1024;
 const PLAIN = new Set(['.txt', '.md', '.csv', '.json', '.py', '.js', '.java', '.c', '.h', '.cpp', '.sql', '.html',
   '.xml', '.yml', '.yaml', '.sh', '.ipynb']);
 
-export const listFiles = async folder => (await readdir(join(folder, 'files')).catch(() => []))
-  .filter(name => !name.startsWith('.')).sort();
+// What is on disk, and what was cleared to save space and can be fetched again.
+export async function listFiles(folder) {
+  const here = await readdir(join(folder, 'files')).catch(() => []);
+  const saved = await readFile(join(folder, 'files', '.saved.json'), 'utf8').then(JSON.parse, () => ({}));
+  const cleared = Object.values(saved).filter(entry => entry.evicted).map(entry => entry.name);
+  return [...new Set([...here, ...cleared])].filter(name => !name.startsWith('.')).sort();
+}
 
 // Only a name that is in the list is opened, so a path cannot reach anything else.
 export async function filePath(folder, name) {

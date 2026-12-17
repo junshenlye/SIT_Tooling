@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { XsiteError } from '../core/config.js';
 
 const ROUTES = new Set(['overview', 'tasks', 'activity', 'module', 'files', 'read', 'thread', 'drafts', 'file',
-  'modules',   'status', 'refresh', 'download', 'forums', 'draft', 'login', 'code', 'notice', 'discard', 'post']);
+  'shelf', 'catalog', 'pin', 'status', 'refresh', 'download', 'forums', 'draft', 'login', 'code', 'notice', 'discard', 'post']);
 export const OWNER_ROUTES = new Set(['login', 'code', 'notice', 'discard', 'post']); // These need the second token.
 const digest = value => createHash('sha256').update(value).digest();
 const same = (given, expected) => timingSafeEqual(digest(given), digest(expected));

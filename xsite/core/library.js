@@ -2,6 +2,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { SNAPSHOT_DIR, XsiteError } from './config.js';
+import { listFiles } from './files.js';
 import { loadForums, thread } from './forums.js';
 
 const missing = () => new XsiteError('NO_SNAPSHOT', 'There is no snapshot yet. Take one first.');
@@ -28,8 +29,7 @@ export const readOverview = (root = SNAPSHOT_DIR) =>
 export async function readModule(match, root = SNAPSHOT_DIR) {
   const folder = await findModule(match, root);
   const summary = await readFile(join(folder, 'summary.md'), 'utf8').catch(() => { throw missing(); });
-  const files = await readdir(join(folder, 'files')).catch(() => []);
-  return { summary, files: files.filter(name => !name.startsWith('.')).sort().map(name => join(folder, 'files', name)) };
+  return { summary, files: (await listFiles(folder)).map(name => join(folder, 'files', name)) };
 }
 
 export const readThread = async (match, id, root = SNAPSHOT_DIR) =>

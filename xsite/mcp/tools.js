@@ -1,4 +1,4 @@
-// The tools a model gets. It can read and draft; it cannot sign in or post.
+// The tools a model gets. It can read and save files for the user; it cannot sign in or post.
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { XsiteError } from '../core/config.js';
@@ -39,20 +39,19 @@ export function createMcpServer(api) {
     () => api.activity({}));
   register('xsite_forums', "Reads one module's forums from xSiTe now and lists threads, those with new posts " +
     'first. Does not mark anything as read.' + UNTRUSTED, { module }, saves, input => api.forums(input));
-  register('xsite_thread', 'Every post of one thread, with post numbers for replying.' + UNTRUSTED,
+  register('xsite_thread', 'Every post of one thread.' + UNTRUSTED,
     { module, thread: z.number().int().describe('The thread number') }, local, input => api.thread(input));
-  register('xsite_draft_reply', 'Writes a forum reply down for the user to check. It is NOT posted: the user ' +
-    'reads it in Telegram (/drafts) and posts it there. Say so. Write in the user\'s voice, only when asked.',
-    { module, thread: z.number().int(), post: z.number().int().optional()
-      .describe('The post to answer; the first post of the thread if left out'),
-    text: z.string().min(1).max(8000).describe('Plain text') }, saves, input => api.draft(input));
-  register('xsite_drafts', 'Replies still waiting to be posted or discarded.', {}, local, () => api.drafts({}));
+  register('xsite_pin_file', "Puts one of a module's files under Saved in the user's Telegram /files, so they can " +
+    'open it on their phone at any time, or takes it off again. Use it when the user asks to keep a file, or for ' +
+    'one they will clearly want again, such as an assignment brief or rubric. Say that you did. Download first if ' +
+    'it is not listed.', { module, file: z.string().min(2).describe('Its name, or a distinct part of it'),
+      remove: z.boolean().optional().describe('true to take it off Saved') }, saves, input => api.pin(input));
   register('xsite_refresh', 'Takes a new snapshot and reads every forum (minutes). If it answers "running", ' +
     'check xsite_status later.' + UNTRUSTED, {}, saves, () => api.refresh({}));
   register('xsite_download', "Saves one module's new documents, slides and code files (no video). Only when the " +
     'user asks for files or one is needed to help them.', { module }, saves, input => api.download(input));
   register('xsite_status', 'Whether the saved xSiTe session works, and how the last refresh went. If sign-in is ' +
-    'needed, ask the user to send /signin to their xSiTe bot; if it is waiting for a code, ask them to finish on ' +
+    'needed, ask the user to send /xsite to their xSiTe bot; if it is waiting for a code, ask them to finish on ' +
     'Telegram. Never ask for a password or code.',
     {}, { readOnlyHint: true, openWorldHint: true }, () => api.status({}));
   return server;

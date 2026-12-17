@@ -1,18 +1,24 @@
 // Everything the tool can do, in one place. The MCP and Telegram layers only call these.
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { activity, tasks } from '../core/agenda.js';
+import { describe } from '../core/catalog.js';
 import { SNAPSHOT_DIR, XsiteError } from '../core/config.js';
 import { createDrafts } from '../core/drafts.js';
 import { filePath, listFiles, readText } from '../core/files.js';
 import { index } from '../core/forums.js';
 import { findModule, readModule, readOverview, readThread } from '../core/library.js';
+import { isCurrent } from '../core/modules.js';
+import { evict, evictedId, keepDays, used } from '../core/retention.js';
 import * as session from '../core/session.js';
+import { createShelf } from '../core/shelf.js';
+import { folderFor } from '../core/snapshot.js';
 
 const CODE_WAIT = 3 * 60_000;
 const SEND_LIMIT = 48 * 1024 * 1024; // Telegram refuses bigger documents from a bot.
 
 export function createService({ xsite = session, root = SNAPSHOT_DIR, drafts = createDrafts(),
-  now = Date.now, patience = 45_000, auto } = {}) {
+  now = Date.now, patience = 45_000, auto, days = keepDays() } = {}) {
+  const shelf = createShelf(root, now);
   // One browser at a time: two would write the saved session and the snapshot over each other.
   let queue = Promise.resolve();
   const inTurn = task => {
@@ -45,12 +51,40 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, drafts = c
     return xsite.check();
   }
 
+  // Only in modules that xSiTe still serves: a closed module's files could not be fetched again.
+  async function clearOldFiles() {
+    for (const module of (await xsite.modules()).filter(module => isCurrent(module, now()))) {
+      const folder = await folderFor(root, module);
+      await evict(folder, days, now(), await shelf.savedIn(folder));
+    }
+  }
+
+  // The path of a downloaded file, fetching it again first if it was cleared.
+  async function available(module, file) {
+    const folder = await moduleFolder(module);
+    let found = await filePath(folder, file);
+    const id = await evictedId(folder, found.name);
+    if (id !== null) {
+      await inTurn(() => signedIn(() =>
+        xsite.download({ moduleId: /_(\d+)$/.exec(folder)?.[1], ids: [id], snapshotDir: root })));
+      found = await filePath(folder, found.name);
+      if (await evictedId(folder, found.name) !== null) {
+        throw new XsiteError('NO_SUCH_FILE', `${found.name} was cleared to save space and xSiTe would not give it again.`);
+      }
+    }
+    await used(found.path);
+    // Only a convenience: the file is handed over even if this cannot be written down.
+    await shelf.opened(folder, found.name).catch(() => {});
+    return { folder, ...found };
+  }
+
   let running; // The refresh under way.
   let last; // How the newest refresh ended.
   function startRefresh() {
     running ??= inTurn(() => signedIn(async () => {
       await xsite.snapshot({ snapshotDir: root });
       const { failed } = await xsite.allForums({ snapshotDir: root });
+      if (days) await clearOldFiles();
       return { at: now(), failedForums: failed };
     })).then(
       done => (last = { state: 'done', ...done }),
@@ -81,6 +115,9 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, drafts = c
   }
 
   const moduleFolder = module => findModule(String(module ?? ''), root);
+  const folders = async () => (await readdir(root, { withFileTypes: true }).catch(() => []))
+    .filter(entry => entry.isDirectory()).map(entry => entry.name);
+  const label = folder => folder.replace(/_\d+$/, '').replaceAll('-', ' ');
 
   return {
     // Reading what is already on disk.
@@ -93,15 +130,42 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, drafts = c
       return `${summary}\n## Downloaded files\n\n${names.join('\n') || 'None.'}\n`;
     },
     files: async ({ module }) => listFiles(await moduleFolder(module)),
-    read: async ({ module, file, offset = 0 }) =>
-      readText(await moduleFolder(module), file, Math.max(0, Number(offset) || 0)),
+    async read({ module, file, offset = 0 }) {
+      const { folder, name } = await available(module, file);
+      return readText(folder, name, Math.max(0, Number(offset) || 0));
+    },
     thread: ({ module, thread }) => readThread(module, thread, root),
     drafts: () => drafts.waiting(),
-    // The snapshot's folder names, without the id that ends each one.
-    modules: async () => (await readdir(root, { withFileTypes: true }).catch(() => []))
-      .filter(entry => entry.isDirectory()).map(entry => entry.name.replace(/_\d+$/, '').replaceAll('-', ' ')).sort(),
+    // What /files shows. `module` in each answer is the folder name, which names one module exactly.
+    async shelf() {
+      const all = await folders();
+      const listed = new Map(await Promise.all(all.map(async folder => [folder, await listFiles(`${root}/${folder}`)])));
+      const { saved, recent } = await shelf.load();
+      const show = entries => entries.filter(entry => listed.get(entry.folder)?.includes(entry.name))
+        .map(entry => ({ module: entry.folder, file: entry.name, title: describe(entry.name).title }));
+      return { saved: show(saved), recent: show(recent),
+        modules: all.filter(folder => listed.get(folder).length).sort()
+          .map(folder => ({ module: folder, label: label(folder), count: listed.get(folder).length })) };
+    },
+    async catalog({ module }) {
+      const names = await listFiles(await moduleFolder(module));
+      return names.map(file => ({ file, ...describe(file) }))
+        .sort((a, b) => a.title.localeCompare(b.title, 'en', { numeric: true }));
+    },
+    // Keeps a file under Saved, fetching it first if it was cleared, or takes it off again.
+    async pin({ module, file, remove = false }) {
+      if (remove) {
+        const folder = await moduleFolder(module);
+        const { name } = await filePath(folder, file);
+        await shelf.remove(folder, name);
+        return { state: 'removed', file: name };
+      }
+      const { folder, name } = await available(module, file);
+      await shelf.save(folder, name);
+      return { state: 'saved', file: name };
+    },
     async file({ module, file }) {
-      const { name, path } = await filePath(await moduleFolder(module), file);
+      const { name, path } = await available(module, file);
       if ((await stat(path)).size > SEND_LIMIT) throw new XsiteError('TOO_LARGE', `${name} is too large to send.`);
       return { name, data: (await readFile(path)).toString('base64') };
     },
@@ -115,8 +179,10 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, drafts = c
       const waited = new Promise(resolve => { timer = setTimeout(resolve, patience, { state: 'running' }); });
       return Promise.race([job, waited]).finally(() => clearTimeout(timer));
     },
-    download: ({ module }) => inTurn(() => signedIn(() =>
-      xsite.download({ match: String(module ?? ''), snapshotDir: root }))),
+    download: ({ module }) => inTurn(() => signedIn(() => {
+      const id = /_(\d+)$/.exec(String(module ?? ''))?.[1]; // A folder name, from /files.
+      return xsite.download({ ...(id ? { moduleId: id } : { match: String(module ?? '') }), snapshotDir: root });
+    })),
     forums: ({ module }) => inTurn(() => signedIn(async () =>
       index(await xsite.forums({ match: String(module ?? ''), snapshotDir: root }), 40))),
 

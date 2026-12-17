@@ -40,8 +40,8 @@ const call = async (name, args = {}) => {
 test('offers no way to sign in or post', async () => {
   const { tools } = await client.listTools();
   const names = tools.map(tool => tool.name).sort();
-  assert.deepEqual(names, ['xsite_download', 'xsite_draft_reply', 'xsite_drafts', 'xsite_forum_activity',
-    'xsite_forums', 'xsite_module', 'xsite_overview', 'xsite_read_file', 'xsite_refresh', 'xsite_status',
+  assert.deepEqual(names, ['xsite_download', 'xsite_forum_activity',
+    'xsite_forums', 'xsite_module', 'xsite_overview', 'xsite_pin_file', 'xsite_read_file', 'xsite_refresh', 'xsite_status',
     'xsite_tasks', 'xsite_thread']);
   assert.ok(!names.some(name => /login|sign|code|post|send/.test(name)));
 });

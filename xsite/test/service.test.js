@@ -137,45 +137,54 @@ test('only the owner token can sign in or post', async t => {
   await assert.rejects(owner.post({ id: 'none' }), { code: 'NO_SUCH_DRAFT' });
 });
 
-test('the bot answers only its owner, posts on the second tap and takes a code', async () => {
+test('the bot answers only its owner and takes a code', async () => {
   const sent = [];
   const calls = [];
-  const xsite = { drafts: async () => [{ id: 'd1', state: 'draft', module: 'M', topic: 'T', to: 'Ann',
-    subject: 'Re: x', text: 'body' }], post: async input => calls.push(['post', input.id]),
-    login: async () => ({ state: 'code_needed', message: 'Code?' }), code: async input => calls.push(['code', input.code]) };
+  const xsite = { status: async () => ({ state: 'expired' }),
+    login: async () => ({ state: 'code_needed', message: 'Code?' }), code: async input => calls.push(input.code) };
   const bot = createBot({ telegram: async (method, body) => { sent.push([method, body]); }, xsite, userId: 1 });
   const chat = { id: 1, type: 'private' };
   const text = (value, from = 1) => bot.handle({ message: { text: value, chat, from: { id: from }, message_id: 2 } });
-  const tap = data => bot.handle({ callback_query: { id: 'q', data, from: { id: 1 }, message: { chat } } });
-  await text('/drafts', 2);
+  await text('/xsite', 2);
   assert.equal(sent.length, 0);
-  await text('/drafts');
-  assert.match(sent.at(-1)[1].text, /body/);
-  await tap('ask|d1');
+  await text('/xsite');
+  assert.equal(sent.at(-1)[1].text, 'xSiTe: Signed out.');
+  assert.deepEqual(sent.at(-1)[1].reply_markup.inline_keyboard[0].map(found => found.callback_data),
+    ['signin', 'refresh']);
+  await text('123456');
   assert.equal(calls.length, 0);
-  await tap('post|d1');
-  assert.deepEqual(calls, [['post', 'd1']]);
+  await bot.handle({ callback_query: { id: 'q', data: 'signin', from: { id: 1 }, message: { chat } } });
   await text('123456');
-  assert.equal(calls.length, 1);
-  await text('/signin');
-  await text('123456');
-  assert.deepEqual(calls.at(-1), ['code', '123456']);
+  assert.deepEqual(calls, ['123456']);
   assert.ok(sent.some(([method]) => method === 'deleteMessage'));
 });
 
-test('the morning message waits for the reading to finish', async () => {
-  const sent = [];
-  const states = [{ state: 'busy' }, { state: 'active', last: { state: 'done', failedForums: [] } }];
-  const xsite = { refresh: async () => ({ state: 'running' }), status: async () => states.shift(),
-    tasks: async () => `tasks, ${states.length} checks left`, activity: async () => 'forums', drafts: async () => [] };
-  const bot = createBot({ telegram: async (_, body) => { sent.push(body.text); }, xsite, userId: 1,
-    pause: async () => {} });
-  await bot.digest(1);
-  assert.deepEqual(sent, ['Read xSiTe.', 'tasks, 0 checks left', 'forums']);
+test('the bot has no way left to post a reply', async () => {
+  const calls = [];
+  const xsite = new Proxy({}, { get: (_, route) => async () => calls.push(route) });
+  const bot = createBot({ telegram: async () => {}, xsite, userId: 1 });
+  for (const data of ['ask|d1', 'post|d1', 'drop|d1']) {
+    await bot.handle({ callback_query: { id: 'q', data, from: { id: 1 }, message: { chat: { id: 1, type: 'private' } } } });
+  }
+  assert.ok(!calls.includes('post') && !calls.includes('discard'));
 });
 
-test('lists modules by name', async () => {
-  assert.deepEqual(await make().modules(), ['Networks']);
+test('the daily reading waits for the end and says nothing if it went well', async () => {
+  const run = async last => {
+    const sent = [];
+    const states = [{ state: 'busy' }, { state: 'active', last }];
+    const xsite = { refresh: async () => ({ state: 'running' }), status: async () => states.shift() };
+    const bot = createBot({ telegram: async (_, body) => { sent.push(body); }, xsite, userId: 1,
+      pause: async () => {} });
+    await bot.daily(1);
+    assert.equal(states.length, 0);
+    return sent;
+  };
+  assert.deepEqual(await run({ state: 'done', failedForums: [] }), []);
+  const signedOut = await run({ state: 'failed', error: 'LOGIN_REQUIRED' });
+  assert.equal(signedOut.length, 1);
+  assert.equal(signedOut[0].reply_markup.inline_keyboard[0][0].callback_data, 'signin');
+  assert.match((await run({ state: 'failed', error: 'FAILED', message: 'No luck.' }))[0].text, /No luck/);
 });
 
 test('the digest hour is Singapore time', () => {

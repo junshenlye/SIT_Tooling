@@ -16,16 +16,16 @@ const BEFORE_PASSWORD = new Set(['PORTAL_UNAVAILABLE', 'BROWSER_FAILED']);
 const AGAIN = 'Never ask for their password or code.';
 const failures = {
   code: () => new XsiteError('WAITING_FOR_CODE', 'Waiting for your code on Telegram. xSiTe signed you out and SIT ' +
-    'wants an Authenticator code: tap Sign in on the message from the xSiTe bot (or send /signin), reply there ' +
+    'wants an Authenticator code: tap Sign in on the message from the xSiTe bot (or send /xsite), reply there ' +
     `with the code, then try this again. If you are a model: tell the user this. ${AGAIN}`),
   blocked: () => new XsiteError('LOGIN_BLOCKED', 'xSiTe signed you out and sign-in is blocked. The xSiTe bot on ' +
     'Telegram says why. Trying again will not help.'),
   person: () => new XsiteError('LOGIN_REQUIRED', 'xSiTe signed you out and the automatic sign-in could not finish. ' +
-    `It will not try again by itself: send /signin to the xSiTe bot. ${AGAIN}`),
+    `It will not try again by itself: send /xsite to the xSiTe bot. ${AGAIN}`),
   unavailable: () => new XsiteError('PORTAL_UNAVAILABLE', 'xSiTe signed you out and SIT could not be reached to ' +
     'sign in again. Try later.'),
   soon: () => new XsiteError('LOGIN_REQUIRED', 'xSiTe signed you out again soon after the last automatic sign-in, ' +
-    `so it is not trying again yet. Send /signin to the xSiTe bot, or try later. ${AGAIN}`),
+    `so it is not trying again yet. Send /xsite to the xSiTe bot, or try later. ${AGAIN}`),
 };
 
 const outcomeOf = error => error.code === 'NEEDS_CODE' ? 'code' : error.code === 'LOGIN_BLOCKED' ? 'blocked' :
@@ -47,7 +47,7 @@ export function createAutoSignIn({ login = signIn, file = AUTO_FILE, envFile = E
     } catch (error) {
       if (error.code === 'ENOENT') return null;
       // Without this file there is no telling whether an attempt was already made.
-      throw new XsiteError('LOGIN_REQUIRED', `The automatic sign-in state file is unreadable. Delete ${file}, or send /signin.`);
+      throw new XsiteError('LOGIN_REQUIRED', `The automatic sign-in state file is unreadable. Delete ${file}, or send /xsite.`);
     }
   }
 

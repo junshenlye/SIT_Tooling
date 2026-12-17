@@ -54,14 +54,16 @@ async function free(folder, name) {
 }
 
 // `get(item)` answers as pageFile does. The record of what was saved is kept after every file.
-export async function saveFiles(folder, items, get, say = () => {}) {
+// `restore` holds the ids of cleared files to fetch again. Other cleared files stay cleared unless they changed.
+export async function saveFiles(folder, items, get, say = () => {}, restore = []) {
   await mkdir(folder, { recursive: true, mode: 0o700 });
   const record = join(folder, '.saved.json');
   const saved = await readFile(record, 'utf8').then(JSON.parse, () => ({}));
   const result = { added: 0, kept: 0, large: [], failed: [] };
   for (const item of items.filter(wanted)) {
     const before = saved[item.id];
-    if (before && before.modified === item.modified && await exists(join(folder, before.name))) {
+    if (before && before.modified === item.modified &&
+      (before.evicted ? !restore.includes(String(item.id)) : await exists(join(folder, before.name)))) {
       result.kept += 1;
       continue;
     }
@@ -74,7 +76,8 @@ export async function saveFiles(folder, items, get, say = () => {}) {
     }
     const name = await free(folder, fileName(disposition, item));
     await writeFile(join(folder, name), bytes, { mode: 0o600, flag: 'wx' });
-    saved[item.id] = { name, modified: item.modified };
+    const old = [...(before?.old ?? []), ...(before && before.name !== name ? [before.name] : [])];
+    saved[item.id] = { name, modified: item.modified, ...(old.length && { old }) };
     await writeFile(`${record}.new`, JSON.stringify(saved), { mode: 0o600 });
     await rename(`${record}.new`, record);
     result.added += 1;

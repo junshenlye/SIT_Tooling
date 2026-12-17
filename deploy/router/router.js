@@ -3,15 +3,13 @@ export const COMMANDS = [
   ['book', 'Book a room, court or table'], ['room', 'Free discussion rooms'], ['badminton', 'Free badminton courts'],
   ['pool', 'Free pool tables'], ['tennis', 'Free tennis courts'], ['sports', 'All sports and recreation'],
   ['booking', 'My upcoming bookings'],
-  ['tasks', 'xSiTe: what is due'], ['forums', 'xSiTe: replies and new posts'], ['drafts', 'xSiTe: replies waiting for you'],
-  ['files', 'xSiTe: get a file'], ['refresh', 'xSiTe: read xSiTe again'], ['signin', 'xSiTe: sign in'],
-  ['status', 'xSiTe: is the session still good?'],
+  ['files', 'xSiTe: your lecture notes, labs and briefs'], ['xsite', 'xSiTe: sign in or refresh'],
 ].map(([command, description]) => ({ command, description }));
 
-const XSITE_COMMANDS = new Set(['tasks', 'forums', 'drafts', 'files', 'refresh', 'signin', 'status']);
+const XSITE_COMMANDS = new Set(['files', 'xsite']);
 const RBS_COMMANDS = new Set(['book', 'room', 'badminton', 'pool', 'tennis', 'sports', 'booking', 'bookings']);
 // Every other button belongs to the booking bot.
-const XSITE_BUTTONS = new Set(['refresh', 'signin', 'mod', 'get', 'down', 'ask', 'drop', 'post']);
+const XSITE_BUTTONS = new Set(['refresh', 'signin', 'files', 'list', 'mod', 'cat', 'get', 'down']);
 
 export const HELP = ['Booking', ...COMMANDS.slice(0, 7).map(c => `/${c.command}  ${c.description}`), '', 'xSiTe',
   ...COMMANDS.slice(7).map(c => `/${c.command}  ${c.description.replace('xSiTe: ', '')}`)].join('\n');

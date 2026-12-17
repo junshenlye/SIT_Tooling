@@ -1,23 +1,26 @@
-// Buttons and commands, no AI. This is the only place a sign-in code is taken or a reply is posted.
+// Buttons and commands, no AI. This is the only place a sign-in code is taken.
 import { setTimeout as delay } from 'node:timers/promises';
+import { ORDER } from '../core/catalog.js';
 import { XsiteError } from '../core/config.js';
+import { when } from '../core/text.js';
 
 const button = (text, data) => ({ text, callback_data: data });
-const HELP = ['/tasks what is due', '/forums replies and new posts', '/drafts replies waiting for you',
-  '/files get a file', '/refresh read xSiTe again', '/signin sign in to xSiTe', '/status'].join('\n');
-export const COMMANDS = HELP.split('\n').map(line => {
-  const [command, ...words] = line.slice(1).split(' ');
-  return { command, description: words.join(' ') || 'Is the session still good?' };
-});
+export const COMMANDS = [
+  { command: 'files', description: 'Your lecture notes, labs and briefs' },
+  { command: 'xsite', description: 'Sign in or refresh xSiTe' },
+];
+const HELP = COMMANDS.map(({ command, description }) => `/${command}  ${description}`).join('\n');
+
+const PAGE = 20;
 
 const CODE_TIME = 3 * 60_000;
 const short = text => text.length > 40 ? `${text.slice(0, 39)}…` : text;
 const chunks = text => text.match(/[\s\S]{1,3800}/g) ?? [''];
-const refreshWords = result => result.state === 'running' ? 'Still reading xSiTe. Ask /status in a few minutes.' :
+const refreshWords = result => result.state === 'running' ? 'Still reading xSiTe. Check /xsite in a few minutes.' :
   result.state === 'done' ? `Read xSiTe.${result.failedForums?.length ?
     ` Forums not read: ${result.failedForums.join(', ')}.` : ''}` :
-  result.error === 'LOGIN_REQUIRED' ? 'xSiTe needs you to sign in: /signin' :
-  result.error === 'WAITING_FOR_CODE' ? 'xSiTe needs your Authenticator code to sign in: /signin' :
+  result.error === 'LOGIN_REQUIRED' ? 'xSiTe needs you to sign in: /xsite' :
+  result.error === 'WAITING_FOR_CODE' ? 'xSiTe needs your Authenticator code to sign in: /xsite' :
   `Refresh failed: ${result.message}`;
 
 export function createBot({ telegram, xsite, userId, now = Date.now, report = () => {},
@@ -40,6 +43,14 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     }
   };
 
+  // A menu replaces the message whose button was tapped, so browsing does not fill the chat.
+  async function menu(chat, message, text, rows) {
+    if (message === undefined) return say(chat, text, rows);
+    await telegram('editMessageText', { chat_id: chat, message_id: message, text,
+      reply_markup: { inline_keyboard: rows } }).catch(() => say(chat, text, rows));
+  }
+  const fileButton = entry => [button(short(entry.title), `get|${keep({ module: entry.module, file: entry.file })}`)];
+
   const signedIn = chat => say(chat, 'Signed in to xSiTe.', [[button('Refresh now', 'refresh')]]);
 
   async function signIn(chat) {
@@ -50,17 +61,6 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     await say(chat, `${result.message || 'SIT asks for a code.'}\n\nReply with the code. It is not kept.`);
   }
 
-  async function showDrafts(chat) {
-    const drafts = await xsite.drafts({});
-    if (!drafts.length) return say(chat, 'No drafts waiting.');
-    for (const draft of drafts) {
-      const unsure = draft.state !== 'draft';
-      await say(chat, [`${draft.module} / ${draft.topic}`, `Reply to ${draft.to}: ${draft.subject}`, '', draft.text,
-        ...(unsure ? ['', '⚠ I could not confirm whether this was posted. Check the forum.'] : [])].join('\n'),
-      [[...(unsure ? [] : [button('Post…', `ask|${draft.id}`)]), button('Discard', `drop|${draft.id}`)]]);
-    }
-  }
-
   async function refresh(chat) {
     await say(chat, 'Reading xSiTe, this takes some minutes...');
     await say(chat, refreshWords(await xsite.refresh({})));
@@ -68,53 +68,67 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
 
   const actions = {
     start: chat => say(chat, HELP),
-    tasks: async chat => say(chat, await xsite.tasks({})),
-    forums: async chat => say(chat, await xsite.activity({})),
-    drafts: showDrafts,
     refresh,
     signin: signIn,
-    status: async chat => {
+    async xsite(chat) {
       const { state, last, message } = await xsite.status({});
-      await say(chat, `Session: ${state}.${message ? `\n${message}` : ''}${last ? `\nLast refresh: ${refreshWords(last)}` : ''}`,
-        ['expired', 'none'].includes(state) ? [[button('Sign in', 'signin')]] : undefined);
+      const words = { active: 'Signed in.', renewed: 'Signed in.', busy: 'Busy reading or signing in.',
+        none: 'Not signed in.', expired: 'Signed out.' }[state] ?? `Session: ${state}.`;
+      const read = !last ? '' : last.state === 'done' ? `\nLast read: ${when(last.at)}` : `\n${refreshWords(last)}`;
+      await say(chat, `xSiTe: ${words}${message ? `\n${message}` : ''}${read}`,
+        [[button('Sign in', 'signin'), button('Refresh', 'refresh')]]);
     },
-    files: async chat => {
-      const names = await xsite.modules({});
-      if (!names.length) return say(chat, 'Nothing downloaded yet. /refresh first.');
-      await say(chat, 'Which module?', names.map(name => [button(short(name), `mod|${keep(name)}`)]));
+    async files(chat, _, message) {
+      const { saved, recent, modules } = await xsite.shelf({});
+      const rows = [
+        ...(saved.length ? [[button(`⭐ Saved (${saved.length})`, 'list|saved')]] : []),
+        ...(recent.length ? [[button('🕘 Recent', 'list|recent')]] : []),
+        ...modules.map(entry => [button(short(entry.label), `mod|${keep(entry)}`)]),
+      ];
+      await menu(chat, message, rows.length ? 'Your files' :
+        'No files yet. Ask Claude to download a module, then try again.', rows);
     },
-    async mod(chat, key) {
-      const module = buttons.get(key);
-      if (!module) return say(chat, 'That button is old. /files again.');
-      const files = await xsite.files({ module });
-      await say(chat, files.length ? `${module}: which file?` : `No files of ${module} are downloaded.`,
-        [...files.slice(0, 60).map(file => [button(short(file), `get|${keep({ module, file })}`)]),
-          [button('Download new files', `down|${key}`)]]);
+    async list(chat, which, message) {
+      const found = (await xsite.shelf({}))[which === 'saved' ? 'saved' : 'recent'];
+      await menu(chat, message, which === 'saved' ? '⭐ Saved' : '🕘 Recent',
+        [...found.slice(0, 40).map(fileButton), [button('‹ Back', 'files')]]);
+    },
+    async mod(chat, key, message) {
+      const entry = buttons.get(key);
+      if (!entry) return say(chat, 'That button is old. /files again.');
+      const files = await xsite.catalog({ module: entry.module });
+      const rows = ORDER.map(category => [category, files.filter(file => file.category === category).length])
+        .filter(([, count]) => count)
+        .map(([category, count]) => [button(`${category} (${count})`, `cat|${keep({ ...entry, key, category, from: 0 })}`)]);
+      await menu(chat, message, entry.label,
+        [...rows, [button('‹ Back', 'files'), button('Check for new files', `down|${key}`)]]);
+    },
+    async cat(chat, key, message) {
+      const entry = buttons.get(key);
+      if (!entry) return say(chat, 'That button is old. /files again.');
+      const files = (await xsite.catalog({ module: entry.module }))
+        .filter(file => file.category === entry.category);
+      const page = files.slice(entry.from, entry.from + PAGE);
+      const turn = (text, from) => button(text, `cat|${keep({ ...entry, from })}`);
+      await menu(chat, message, `${entry.label}\n${entry.category}`, [
+        ...page.map(file => fileButton({ module: entry.module, ...file })),
+        [button('‹ Back', `mod|${entry.key}`),
+          ...(entry.from ? [turn('Previous', entry.from - PAGE)] : []),
+          ...(entry.from + PAGE < files.length ? [turn('More', entry.from + PAGE)] : [])],
+      ]);
     },
     async down(chat, key) {
-      const module = buttons.get(key);
-      if (!module) return say(chat, 'That button is old. /files again.');
-      await say(chat, 'Downloading...');
-      const done = await xsite.download({ module });
-      await say(chat, done.map(entry => `${entry.name}: ${entry.added ?? 0} new`).join('\n') || 'Nothing matched.');
+      const entry = buttons.get(key);
+      if (!entry) return say(chat, 'That button is old. /files again.');
+      await say(chat, 'Checking xSiTe for new files...');
+      const done = await xsite.download({ module: entry.module });
+      await say(chat, done.map(found => `${found.name}: ${found.added ?? 0} new`).join('\n') || 'Nothing matched.');
     },
     async get(chat, key) {
       const wanted = buttons.get(key);
       if (!wanted) return say(chat, 'That button is old. /files again.');
       const { name, data } = await xsite.file(wanted);
       await telegram('sendDocument', { chat_id: chat, document: { name, bytes: Buffer.from(data, 'base64') } });
-    },
-    // Posting takes two taps: this one only asks.
-    ask: (chat, id) => say(chat, 'Post this to the forum under your name?',
-      [[button('Yes, post it', `post|${id}`), button('No', 'x')]]),
-    async post(chat, id) {
-      await say(chat, 'Posting, do not tap again...');
-      await xsite.post({ id });
-      await say(chat, '✅ Posted.');
-    },
-    async drop(chat, id) {
-      await xsite.discard({ id });
-      await say(chat, 'Discarded.');
     },
   };
 
@@ -144,37 +158,33 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
       if (!action || busy.has(once)) return;
       busy.add(once);
       try {
-        await action(chat, value);
+        await action(chat, value, press && message.message_id);
       } finally {
         busy.delete(once);
       }
     } catch (error) {
       if (!(error instanceof XsiteError)) report(error);
-      const words = error.code === 'LOGIN_REQUIRED' ? 'xSiTe needs you to sign in: /signin' :
+      const words = error.code === 'LOGIN_REQUIRED' ? 'xSiTe needs you to sign in: /xsite' :
         error instanceof XsiteError ? error.message : 'Something went wrong.';
       await say(chat, words).catch(report);
     }
   }
 
-  // The morning message: proof the server is alive, and what needs you.
-  async function digest(chat) {
+  // The daily reading of xSiTe. It says nothing unless it needs you.
+  async function daily(chat) {
     try {
       let result = await xsite.refresh({});
-      // The list must come from the finished reading, not the one before it.
       for (let tries = 0; result.state === 'running' && tries < 60; tries += 1) {
         await pause();
         const { state, last } = await xsite.status({});
         if (state !== 'busy' && last) result = last;
       }
+      if (result.state === 'done') return;
       await say(chat, refreshWords(result), ['LOGIN_REQUIRED', 'WAITING_FOR_CODE'].includes(result.error) ?
         [[button('Sign in', 'signin')]] : undefined);
-      await say(chat, await xsite.tasks({}));
-      await say(chat, await xsite.activity({}));
-      const waiting = await xsite.drafts({});
-      if (waiting.length) await say(chat, `${waiting.length} draft(s) waiting: /drafts`);
     } catch (error) {
       report(error);
-      await say(chat, `Morning check failed: ${error.message}`);
+      await say(chat, `The daily xSiTe check failed: ${error.message}`);
     }
   }
 
@@ -190,7 +200,7 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     await xsite.notice({ seen: found.id });
   }
 
-  return { handle, digest, notices };
+  return { handle, daily, notices };
 }
 
 // Milliseconds until the next time it is `hour` o'clock in Singapore.
