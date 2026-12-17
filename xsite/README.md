@@ -27,6 +27,23 @@ You need Node.js 22+, Google Chrome and your SIT account.
 If SIT asks for a code after the password, type it when prompted; it does not always. If sign-in stops at a step the tool does
 not know, `login --show` opens a browser window where you finish it yourself.
 
+### Signing in again by itself
+
+Off by default, and only for the server (`npm run server`, or `core` in [`deploy/`](../deploy/README.md)). To turn it on,
+put `XSITE_AUTO_SIGNIN=1` in the file that holds your password: `.env`, or `deploy/secrets/sit.env` for the service.
+
+When a refresh, a download, a forum reading or a status check finds that the saved session has expired:
+
+- The server tries your username and password once. If that is enough, the operation carries on.
+- If SIT wants a code, the server stops there and your bot sends you one message with a **Sign in** button. Tap it
+  and reply with the code, as with `/signin`. Until you do, callers are told it is waiting for your code on Telegram.
+- If the password is rejected, or sign-in stops at any other step, you get one message and nothing more is tried.
+
+There is at most one attempt for each expired session and at most one every 30 minutes, however many times a model
+asks. If SIT could not be reached at all, so no password was typed, it may try again after 15 minutes. Posting a reply
+never signs in by itself, nor does anything after `logout`. What it has already tried is kept in `auto-signin.json`
+beside the session.
+
 ## Modules
 
     node cli/xsite.js modules           # current modules
@@ -80,7 +97,8 @@ Then ask in plain words: *"What's due this week?"*, *"Get the INF1001 lab files 
 | `xsite_thread` | One thread with its replies | no |
 | `xsite_status` | Is the sign-in still good? | yes |
 
-It cannot sign in: when the session expires, run `node cli/xsite.js login` yourself. It runs on your computer,
+It cannot sign in, and never sees your password or code: when the session expires, run `node cli/xsite.js login`
+yourself, or see [Signing in again by itself](#signing-in-again-by-itself). It runs on your computer,
 so from a phone you need a way into a session there, such as Claude Code Remote Control. What the model reads,
 including your marks, is sent to that model.
 
@@ -101,6 +119,11 @@ Not measured yet. It decides how useful this can be away from the computer.
 A check counts as activity, so `watch` measures a session that is kept busy. To measure an idle one, run
 `status` once after leaving it alone. `status` says "without the password" when the xSiTe session had ended but
 SIT's own sign-in let it back in.
+
+**Open question:** on the server a session once expired in under 13 hours, and the cause is not known. It may be an
+idle timeout in xSiTe or in SIT's sign-in, a fixed lifetime, or something else. If it is an idle timeout, a periodic
+read-only check (a keep-alive) might avoid most sign-ins; if it is a fixed lifetime, it would not. Comparing `watch`
+with an idle `status`, as above, would tell them apart. No keep-alive is built.
 
 ## What is stored
 

@@ -16,7 +16,9 @@ const chunks = text => text.match(/[\s\S]{1,3800}/g) ?? [''];
 const refreshWords = result => result.state === 'running' ? 'Still reading xSiTe. Ask /status in a few minutes.' :
   result.state === 'done' ? `Read xSiTe.${result.failedForums?.length ?
     ` Forums not read: ${result.failedForums.join(', ')}.` : ''}` :
-  result.error === 'LOGIN_REQUIRED' ? 'xSiTe needs you to sign in: /signin' : `Refresh failed: ${result.message}`;
+  result.error === 'LOGIN_REQUIRED' ? 'xSiTe needs you to sign in: /signin' :
+  result.error === 'WAITING_FOR_CODE' ? 'xSiTe needs your Authenticator code to sign in: /signin' :
+  `Refresh failed: ${result.message}`;
 
 export function createBot({ telegram, xsite, userId, now = Date.now, report = () => {},
   pause = () => delay(30_000) }) {
@@ -72,8 +74,8 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     refresh,
     signin: signIn,
     status: async chat => {
-      const { state, last } = await xsite.status({});
-      await say(chat, `Session: ${state}.${last ? `\nLast refresh: ${refreshWords(last)}` : ''}`,
+      const { state, last, message } = await xsite.status({});
+      await say(chat, `Session: ${state}.${message ? `\n${message}` : ''}${last ? `\nLast refresh: ${refreshWords(last)}` : ''}`,
         ['expired', 'none'].includes(state) ? [[button('Sign in', 'signin')]] : undefined);
     },
     files: async chat => {
@@ -164,7 +166,7 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
         const { state, last } = await xsite.status({});
         if (state !== 'busy' && last) result = last;
       }
-      await say(chat, refreshWords(result), result.error === 'LOGIN_REQUIRED' ?
+      await say(chat, refreshWords(result), ['LOGIN_REQUIRED', 'WAITING_FOR_CODE'].includes(result.error) ?
         [[button('Sign in', 'signin')]] : undefined);
       await say(chat, await xsite.tasks({}));
       await say(chat, await xsite.activity({}));
@@ -176,7 +178,19 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     }
   }
 
-  return { handle, digest };
+  // A message from the server's automatic sign-in. Acknowledged after sending, so it is not lost.
+  let told;
+  async function notices(chat) {
+    const found = await xsite.notice({});
+    if (!found) return;
+    if (found.id !== told) {
+      await say(chat, found.text, found.signIn ? [[button('Sign in', 'signin')]] : undefined);
+      told = found.id;
+    }
+    await xsite.notice({ seen: found.id });
+  }
+
+  return { handle, digest, notices };
 }
 
 // Milliseconds until the next time it is `hour` o'clock in Singapore.
