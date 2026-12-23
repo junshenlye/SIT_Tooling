@@ -169,6 +169,22 @@ test('only the owner can add or remove, and only this route takes a large body',
   assert.equal((await owner.dropfile({ module: NAMES[2], file: FILE })).state, 'removed');
 });
 
+test('the file itself, with the names in it, is for the owner only', async t => {
+  const { model, owner } = await serve(t);
+  await add('1103 week 5 lecture');
+  await assert.rejects(model.file({ module: NAMES[2], file: FILE }), { code: 'OWNER_ONLY' });
+  assert.equal(Buffer.from((await owner.file({ module: NAMES[2], file: FILE })).data, 'base64').toString(), TALK);
+  assert.doesNotMatch(await model.read({ module: NAMES[2], file: FILE }), /Quill/);
+});
+
+test('a name in the name of the file does not become its title', async () => {
+  for (const [name, title] of [["Zed Quill's Zoom Meeting.vtt", 'Lecture'], ["Zed Quill's Personal Meeting Room week 7.vtt", 'Week 7'],
+    ['GMT20261014-020534_Recording.transcript.vtt', '20261014']]) {
+    const { file } = await add('1103', { name, data: base64(TALK.replace('Zebras', title.replace(/\W/g, ''))) });
+    assert.equal(file, `${title} transcript.vtt`);
+  }
+});
+
 // The bot, with a Telegram that holds one file.
 function start({ xsite = service, bytes = Buffer.from(TALK), download } = {}) {
   const sent = [], errors = [], fetched = [];
@@ -250,4 +266,14 @@ test('the bot token is in no error, whatever goes wrong while fetching', async (
     assert.ok(!JSON.stringify([bot.sent, bot.errors]).includes('SECRET'));
     assert.match(bot.sent.at(-1).text, i === 4 ? /too large/i : /Telegram did not hand over/);
   }
+});
+
+test('a download that does not stop is cut off at the limit', async () => {
+  let given = 0, stopped = false;
+  const endless = new ReadableStream({ pull(stream) { given += 1000; stream.enqueue(new Uint8Array(1000)); }, cancel() { stopped = true; } });
+  const get = fileFrom({ token: 'x', telegram: async () => ({ file_path: 'a.vtt' }), fetch: async () => new Response(endless, { headers: { 'content-length': '10' } }) });
+  await assert.rejects(get('f', 5000), { code: 'TOO_LARGE' });
+  assert.ok(stopped && given < 10_000, `${given} bytes read`);
+  const exact = fileFrom({ token: 'x', telegram: async () => ({ file_path: 'a.vtt' }), fetch: async () => new Response('12345') });
+  assert.equal((await exact('f', 5)).length, 5);
 });

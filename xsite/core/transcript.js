@@ -3,13 +3,15 @@ import { XsiteError } from './config.js';
 import { decode } from './text.js';
 
 export const OTHER = '[other speaker]';
+export const WHO = `In a transcript, unmarked words are from whoever speaks most, usually the lecturer, and "${OTHER}" is anyone else. ` +
+  "When a file names no speakers nothing is marked, so any of it may be a student's.";
 export const isTranscript = name => /\.(vtt|srt)$|transcript.*\.txt$/i.test(name ?? '');
 
 const TIME = String.raw`(?:(\d{1,3}):)?(\d{1,4}):(\d{1,2})(?:[.,]\d{1,3})?`;
 const TIMING = new RegExp(String.raw`^\s*${TIME}\s*-->\s*${TIME}(?=\s|$)`);
 const seconds = (hours, minutes, rest) => Number(hours ?? 0) * 3600 + Number(minutes) * 60 + Number(rest);
 // Only what is known to be a tag: "if x < 5 and y > 3" is speech.
-const TAGS = /<\/?(?:[cibus]|ruby|rt)(?:\.[^\s>]*)?>|<\/?(?:v|lang|font)\b[^>]*>|<(?:\d+:)?\d+:\d+(?:[.,]\d+)?>|\{\\[^}]*\}/gi;
+const TAGS = /<\/?(?:[cibus]|ruby|rt)(?:\.[^\s<>]*)?>|<\/?(?:v|lang|font)\b[^<>]*>|<(?:\d+:)?\d+:\d+(?:[.,]\d+)?>|\{\\[^{}]*\}/gi;
 
 // [{ at, end, lines }] in seconds, in order. Words under a damaged time stay with the cue before them.
 function cuesOf(text) {
@@ -38,52 +40,99 @@ function cuesOf(text) {
   return cues.sort((a, b) => a.at - b.at);
 }
 
-// Words that stand before a colon in speech, and are nobody's name.
+// Words that start a phrase before a colon in speech, and are nobody's name.
 const ORDINARY = new Set(('note notes example examples question questions answer answers step part option topic section chapter week ' +
   'slide slides page figure table exercise problem hint tip warning remember important recall definition theorem proof lemma ' +
   'case task lab tutorial quiz exam test module lecture assignment input output result rule point number reason summary ' +
   'conclusion agenda reminder ok okay so now next first second third finally yes no well right also again then here today ' +
-  'music applause laughter laughs silence inaudible noise crosstalk blank_audio').split(' '));
-const SPEECH = new Set(('the a an is are was were be that this these it you we they he she i have has if when what how why which because ' +
-  'about with from into there so but or not can will would should let\'s here basically okay actually just like then to of for ' +
-  'in on and my your our do does say says means called').split(' '));
+  'key main big music applause laughter laughs silence inaudible noise crosstalk blank_audio').split(' '));
+const VERBS = 'is are was were be has have if when what how why which because so do does say says means called can will would should let\'s';
+const SPEECH = new Set((`${VERBS} the a an that this these it you it's we they he she i about with from into there but or not here basically ` +
+  'actually just like then to of for in on and my your our').split(' '));
+const SENTENCE = new Set(VERBS.split(' '));
 const JOINING = new Set(['bin', 'binte', 'bte', 'bt', 'de', 'van', 'der', 'den', 'al', 's/o', 'd/o', 'a/l', 'a/p', 'and']);
 
 const keyOf = name => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() || '?';
 
 // "Name: words", ">> Name: words" or "[Name] words", if the start could be a name.
 function labelOf(text) {
-  const [, boxed, name = boxed, rest] = /^(?:(?:>>+|[-–])\s*)?(?:[[(]([^\])]{1,80})[\])]\s*[:：]?|([^:：]{1,80})[:：](?=\s|\p{L}|$))\s*(.*)$/u.exec(text) ?? [];
+  const [, mark, boxed, name = boxed, rest] = /^(>>+\s*|[-–]\s*)?(?:[[(]([^\])]{1,80})[\])]\s*[:：]?|([^:：]{1,80})[:：](?=\s|\p{L}|$))\s*(.*)$/u.exec(text) ?? [];
   if (!name) return null;
   const parts = name.replace(/\([^)]*\)/g, ' ').split(/\s+/).map(part => part.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter(Boolean);
+  const some = words => parts.some(part => words.has(part.toLowerCase()));
   if (parts.length > 10 || (parts.length && parts.every(part => /^(\d{1,4}|\p{L})$/u.test(part) || ORDINARY.has(part.toLowerCase())))) return null;
-  return { name: keyOf(name), rest, boxed: Boolean(boxed), change: text.startsWith('>>'),
-    capitals: parts.every(part => /^[\p{Lu}\p{Lo}\d]/u.test(part) || JOINING.has(part)), speech: parts.some(part => SPEECH.has(part.toLowerCase())) };
+  return { name: keyOf(name), rest, marked: Boolean(mark), one: parts.length === 1, ordinary: ORDINARY.has(parts[0]?.toLowerCase()),
+    capitals: parts.every(part => /^[\p{Lu}\p{Lo}\d]/u.test(part) || JOINING.has(part)), speech: some(SPEECH), sentence: some(SENTENCE) };
+}
+
+// How often each name is a label, and is spoken: at all, without a capital, and with one inside a sentence.
+function countsOf(lines) {
+  const counts = new Map();
+  for (const { label } of lines) {
+    if (label) counts.set(label.name, { times: (counts.get(label.name)?.times ?? 0) + 1, spoken: 0, small: 0, inside: 0 });
+  }
+  for (const { label, text } of counts.size ? lines : []) {
+    const said = label?.rest ?? text;
+    const words = [...said.matchAll(/[\p{L}\p{N}]+/gu)];
+    for (const [i, { 0: word, index }] of words.entries()) {
+      for (let size = 1; size <= 4 && i + size <= words.length; size += 1) {
+        const count = counts.get(words.slice(i, i + size).join(' ').toLowerCase());
+        if (!count) continue;
+        count.spoken += 1;
+        if (/^\p{Ll}/u.test(word)) count.small += 1;
+        else if (/^\p{Lu}/u.test(word) && /[\p{Ll}\d,] $/u.test(said.slice(Math.max(0, index - 2), index))) count.inside += 1;
+      }
+    }
+  }
+  return counts;
 }
 
 // Takes the names off. `groups` holds the lines of each cue as { voice, text }; each line gets a `who`, which is only
-// for telling speakers apart. Better to lose a word before a colon than to show a name.
+// for telling speakers apart. "Python: a language" looks like "Mia: a question", so the whole file decides: how many
+// cues have a label, whether it comes back, and whether it is also spoken about. In doubt a full name goes.
 function nameless(groups) {
   const lines = groups.flat();
-  const times = new Map();
+  const known = new Set();
   for (const entry of lines) {
+    if (entry.voice) known.add(keyOf(entry.voice));
     entry.label = labelOf(entry.text);
-    if (entry.label) times.set(entry.label.name, (times.get(entry.label.name) ?? 0) + 1);
   }
-  const named = groups.filter(group => group.some(({ label }) => label && !label.boxed)).length * 2 >= groups.length ||
-    lines.some(({ label }) => label?.capitals && times.get(label.name) > 1);
-  for (const entry of lines) {
-    const { label } = entry;
-    if (label && !label.capitals && (label.speech || label.boxed || !(named || label.change || times.get(label.name) > 1))) entry.label = null;
-  }
-  // A line without a name goes on with the speaker before it, if this file names its speakers at all.
-  const goesOn = named || lines.some(({ voice, label }) => voice || (label && (!label.rest || label.change || times.get(label.name) > 1)));
+  const counts = countsOf(lines);
+  // Spoken about, like "Python" and "binary search". "Will" and "Mark" are ordinary words too, so one word needs its capital.
+  const often = (label, spoken) => counts.get(label.name)[spoken] > counts.get(label.name).times + 2;
+  const subject = label => often(label, 'spoken') || counts.get(label.name).small > counts.get(label.name).times;
+  const labels = lines.flatMap(({ label }) => label ?? []);
+  const share = groups.filter(([line]) => line?.label && !line.label.ordinary && !line.label.sentence).length / groups.length;
+  const every = share >= 0.9; // As Zoom does.
+  const tagged = lines.filter(({ voice }) => voice).length * 4 >= lines.length;
+  const marked = labels.filter(label => label.marked).length;
+  const marks = marked > 0 && marked * 2 >= labels.length;
+  const person = label => label.capitals && !label.ordinary && !subject(label);
+  const named = share >= 0.5 || (lines[0]?.label && person(lines[0].label)) || labels.some(label => person(label) && counts.get(label.name).times > 1);
+  const isName = label => {
+    if (label.marked) return true;
+    if (tagged || marks) return false;
+    if (every) return true;
+    if (label.ordinary || (label.one ? often(label, 'inside') : subject(label))) return false;
+    return label.capitals ? named || !label.one : named && !(share >= 0.5 ? label.sentence : label.speech);
+  };
+  for (const [line] of groups) if (line?.label && !line.voice && isName(line.label)) known.add(line.label.name);
+  for (const { voice, label } of lines) if (label?.marked && !voice) known.add(label.name);
+
+  // A line without a name goes on with the speaker before it, if this file names its speakers at all. Where every cue
+  // has a name, one without is somebody unknown.
+  const goesOn = known.size > 0 && (named || tagged || marks);
   let who;
-  for (const entry of lines) {
-    const own = entry.voice ? keyOf(entry.voice) : entry.label?.name;
-    if (own || goesOn) who = own ?? who;
-    entry.who = own ?? (goesOn ? who : undefined);
-    if (entry.label) entry.text = entry.label.rest;
+  for (const group of groups) {
+    for (const [i, entry] of group.entries()) {
+      const { voice, label } = entry;
+      // Inside a cue only a full name, or one that is known, can be another speaker.
+      const cut = label && (known.has(label.name) || (i > 0 && !voice && !label.one && label.capitals && isName(label)));
+      const own = voice ? keyOf(voice) : cut ? label.name : every && !i ? '?' : undefined;
+      if (own || goesOn) who = own ?? who;
+      entry.who = own ?? (goesOn ? who : undefined);
+      if (cut) entry.text = label.rest;
+    }
   }
 }
 
@@ -142,14 +191,17 @@ function byMinute(cues) {
   return [...minutes].map(([minute, turns]) => `${heading(minute)}\n${show(turns, main)}`).join('\n\n');
 }
 
-// Plain text has no times to go by, so only the names go. "[Name] 10:01:05" and "Name  0:05" are headings of a turn.
+// Plain text has no times to go by, so only the names go. "[Name] 10:01:05" and "Name  0:05" are headings of a turn: where
+// they are every few lines whatever stands before the time is a name, elsewhere only what looks like one.
 function byLine(text) {
-  const groups = text.split('\n').map(value => value.trim()).filter(Boolean).map(value => {
+  const rows = text.split('\n').map(value => value.trim()).filter(Boolean).map(value => {
     const [, start = '', rest] = /^([[(]?(?:\d+:)?\d{1,2}:\d\d(?:[.,]\d+)?[\])]?\s+(?:[-–]\s+)?)?(.*)$/.exec(value);
     const [, name, time] = /^(.{1,80}?)\s+([[(]?(?:\d+:)?\d{1,2}:\d\d(?:[.,]\d+)?[\])]?)$/.exec(rest) ?? [];
-    const heads = name && labelOf(/^[[(]/.test(name) ? name : `${name}:`)?.capitals;
-    return [heads ? { voice: name, text: time } : { start, text: rest }];
+    return { start, rest, name, time, label: name && labelOf(/^[[(]/.test(name) ? name : `${name}:`) };
   });
+  const headed = rows.filter(({ label }) => label).length * 4 >= rows.length;
+  const groups = rows.map(({ start, rest, name, time, label }) =>
+    [label && (headed || label.capitals) ? { voice: name, text: time } : { start, text: rest }]);
   nameless(groups);
   const turns = groups.flat().map(({ who, start = '', text: said }) => ({ who, words: wordsOf(`${start}${said}`) })).filter(({ words }) => words.length);
   return show(turns, mainOf(turns));

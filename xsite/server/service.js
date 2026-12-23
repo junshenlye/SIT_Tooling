@@ -1,7 +1,7 @@
 // Everything the tool can do, in one place. The MCP and Telegram layers only call these.
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
-import { addFile, checked, dropFile, sortOut, typeOf } from '../core/added.js';
+import { addFile, checked, dropFile, sortOut, typeOf, withoutNames } from '../core/added.js';
 import { activity, tasks } from '../core/agenda.js';
 import { SNAPSHOT_DIR, XsiteError } from '../core/config.js';
 import { filePath, listFiles, outline, readText } from '../core/files.js';
@@ -380,7 +380,7 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
         const likely = caption && found.likely.length ? found.likely : modules;
         return { state: 'ask', modules: likely.slice(0, 50).map(({ current, ...entry }) => entry) };
       }
-      const title = found.title || sortOut(own, modules, found.module).title;
+      const title = found.title && caption ? found.title : withoutNames(sortOut(own, modules, found.module).title);
       const done = await addFile(join(root, found.module), { title, type: typeOf(name), bytes, now: now() });
       return { ...done, module: found.module, label: named(found.module, terms) };
     },

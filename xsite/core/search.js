@@ -10,7 +10,7 @@ import { fileTitles } from './find.js';
 import { threads } from './forums.js';
 import { findModule } from './library.js';
 import { line, readJson, when } from './text.js';
-import { isTranscript, OTHER } from './transcript.js';
+import { isTranscript, OTHER, WHO } from './transcript.js';
 
 const EXCERPT = 220;
 const COMMON = new Set(['a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'do', 'does', 'for', 'from', 'how', 'i', 'in',
@@ -183,10 +183,11 @@ function spoken(pages) {
   return turns.flatMap(({ other, source, text, minutes }) => {
     const found = [];
     let previous = 0;
-    for (const { 0: sentence, index } of text.matchAll(/[^.!?]+(?:[.!?]+(?!\s)[^.!?]+)*[.!?]*\s*/g)) {
+    for (const { 0: sentence, index } of text.matchAll(/[^]+?(?:[.!?]+(?:\s+|$)|$)/g)) {
       const taken = [];
       for (const [order, pattern] of SPOKEN.entries()) {
         for (const match of sentence.matchAll(new RegExp(pattern, 'gi'))) {
+          if (taken.length >= 1000) break; // A lecture without full stops is one sentence.
           const at = index + match.index;
           if (taken.some(([from, to]) => at >= from && at < to)) continue;
           // "Remember this." needs the sentence before it. A long one is cut around the words.
@@ -233,7 +234,7 @@ export async function hints({ module }, root = SNAPSHOT_DIR) {
   });
   const said = [...transcripts.values()].flatMap(spoken).sort((a, b) => a.other - b.other || a.order - b.order);
   if (said.length) {
-    parts.push(`## Said in lectures\n\nFrom transcripts, which can mishear words.\n\n` +
+    parts.push(`## Said in lectures\n\nFrom transcripts, which can mishear words. ${WHO}\n\n` +
       said.slice(0, SAID).map(item => `- "${item.text}"\n  ${item.source}${item.part ? `, ${item.part}` : ''}`).join('\n') +
       (said.length > SAID ? `\n${said.length - SAID} more: search for the words you need.` : ''));
   }

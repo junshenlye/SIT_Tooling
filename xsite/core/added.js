@@ -61,6 +61,9 @@ export function sortOut(caption, modules, chosen) {
   return { module: found?.module ?? null, title: title.trim(), likely };
 }
 
+// The file's own name often has a person's in it, such as "... Personal Meeting Room": only the week, the kind and the date.
+export const withoutNames = title => title.split(' ').filter(word => UNITS.includes(lower(word)) || /^(\d{1,2}|20\d{6})$/.test(word)).join(' ');
+
 const listOf = folder => join(folder, 'files', '.added.json');
 // { name: { hash, at } }. Not treated as empty when it is damaged: the cleanup would then not know what to keep.
 export async function added(folder) {

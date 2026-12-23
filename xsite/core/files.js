@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { XsiteError } from './config.js';
 import { fromHtml, line, readJson, write } from './text.js';
-import { fromTranscript, isTranscript } from './transcript.js';
+import { fromTranscript, isTranscript, OTHER } from './transcript.js';
 
 export const PART = 30_000;
 const MAX_BYTES = 100 * 1024 * 1024;
@@ -71,7 +71,9 @@ async function extract(name, bytes) {
 // Taking the text out of a PDF is slow, so it is kept beside the files until the file changes.
 async function textOf(folder, name, path) {
   const kept = join(folder, 'files', '.text', `${name}.json`);
-  const before = await readJson(kept);
+  const nameless = isTranscript(name);
+  let before = await readJson(kept);
+  if (nameless && !before?.nameless) before = null; // Kept when names were not taken off yet.
   const found = await stat(path).catch(() => null);
   // Cleared to save space: its text is still here, so it can still be searched.
   if (!found && before) return before.text;
@@ -92,7 +94,7 @@ async function textOf(folder, name, path) {
   }
   // Only a saving of time: a full or read-only disk must not stop the reading.
   await mkdir(join(folder, 'files', '.text'), { recursive: true, mode: 0o700 })
-    .then(() => write(kept, JSON.stringify({ stamp, hash, text }))).catch(() => {});
+    .then(() => write(kept, JSON.stringify({ stamp, hash, text, ...(nameless && { nameless }) }))).catch(() => {});
   return text;
 }
 
@@ -139,6 +141,9 @@ export async function readText(folder, wanted, offset = 0, pages) {
   }
   const part = text.slice(offset, offset + PART);
   const left = text.length - offset - part.length;
-  return `# ${name}\n\n${part || 'No text found: it may be scanned pictures.'}` +
+  // From the middle of a remark: say again whose it is.
+  const start = text.lastIndexOf('\n', offset - 1) + 1;
+  const other = isTranscript(name) && offset > start && offset < text.length && text.startsWith(OTHER, start) ? `${OTHER} …` : '';
+  return `# ${name}\n\n${other}${part || 'No text found: it may be scanned pictures.'}` +
     (left > 0 ? `\n\n[${left} characters more: ask again with offset ${offset + PART}]` : '');
 }

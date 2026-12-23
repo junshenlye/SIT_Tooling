@@ -12,7 +12,7 @@ Four containers, one per responsibility. All but `cloudflared` run from the same
 | --- | --- | --- | --- |
 | `cloudflared` | the tunnel | the way in from the internet | the tunnel token |
 | `claude` | hub, RBS MCP, xSiTe MCP | what Claude can do | no SIT password, no way to book or post |
-| `telegram` | router, RBS bot, xSiTe bot | what you can do from your phone | the bot token, the booking token, the xSiTe owner token (sign-in) |
+| `telegram` | router, RBS bot, xSiTe bot | what you can do from your phone | the bot token, the booking token, the xSiTe owner token (sign-in, files) |
 | `core` | RBS server, xSiTe server | signing in to SIT and doing the work | your SIT password and sessions |
 
 One Claude connector carries both systems. No port is opened on your network.

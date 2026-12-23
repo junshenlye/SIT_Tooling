@@ -48,7 +48,11 @@ module is not clear, it asks. Then ask Claude *"what did the lecturer say about 
 the minute: `pages: "70-75"` means minutes 70 to 75.
 
 - Speakers' names are taken off. Whoever speaks most is unmarked, everyone else is `[other speaker]`. If the file does not
-  say who speaks, nobody can be marked. A name that is spoken aloud stays, and so do the names in the file itself.
+  say who speaks, nobody can be marked, so any of it may be a student's. A name that is spoken aloud stays. The file itself
+  keeps its names, and only you can get it, in Telegram.
+- Files from Zoom and Teams say clearly who speaks. In one typed by hand a name can look like a subject (`Python: ...`), so
+  a single first name that is there only once may stay, and a few words before a colon may go.
+- **Undo** works until the bot restarts.
 - Captions mishear words. Check what matters against the slides. Plain text has no minutes.
 - **A transcript holds other people's words, students included.** It stays on your server, and what Claude reads of it is sent
   to Claude. Send only recordings you may use. xSiTe does not have the file, so the cleanup never deletes it.

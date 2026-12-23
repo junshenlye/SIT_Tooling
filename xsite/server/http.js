@@ -3,10 +3,10 @@ import { createServer } from 'node:http';
 import { MAX_ADDED } from '../core/added.js';
 import { XsiteError } from '../core/config.js';
 
-const ROUTES = new Set(['overview', 'tasks', 'activity', 'module', 'files', 'read', 'search', 'hints', 'health', 'find', 'favourite', 'thread', 'file',
-  'shelf', 'catalog', 'pin', 'status', 'refresh', 'download', 'forums', 'login', 'code', 'notice']);
-export const OWNER_ROUTES = new Set(['login', 'code', 'notice']); // These need the second token.
-for (const route of ['addfile', 'dropfile']) { ROUTES.add(route); OWNER_ROUTES.add(route); }
+const ROUTES = new Set(['overview', 'tasks', 'activity', 'module', 'files', 'read', 'search', 'hints', 'health', 'find', 'favourite', 'thread',
+  'shelf', 'catalog', 'pin', 'status', 'refresh', 'download', 'forums']);
+export const OWNER_ROUTES = new Set(['login', 'code', 'notice', 'file', 'addfile', 'dropfile']); // These need the second token.
+for (const route of OWNER_ROUTES) ROUTES.add(route);
 const LARGE = { addfile: Math.ceil(MAX_ADDED * 4 / 3) + 32_768 }; // A file, as base64.
 const digest = value => createHash('sha256').update(value).digest();
 const same = (given, expected) => timingSafeEqual(digest(given), digest(expected));
