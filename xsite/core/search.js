@@ -1,24 +1,30 @@
 // Works on what is already on disk. `search` finds words; `hints` finds what was said about assessment.
 // Both answer with short excerpts and where they came from, so a model reads a few lines and not whole files.
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { addressOf } from './catalog.js';
 import { SNAPSHOT_DIR, XsiteError } from './config.js';
-import { listFiles, pagesOf } from './files.js';
+import { wanted } from './download.js';
+import { pagesOf } from './files.js';
+import { fileTitles } from './find.js';
 import { threads } from './forums.js';
 import { findModule } from './library.js';
-import { line, when } from './text.js';
+import { line, readJson, when } from './text.js';
 
 const EXCERPT = 220;
 const COMMON = new Set(['a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'do', 'does', 'for', 'from', 'how', 'i', 'in',
   'is', 'it', 'my', 'of', 'on', 'or', 'the', 'to', 'what', 'when', 'where', 'which', 'with']);
 
-const json = file => readFile(file, 'utf8').then(JSON.parse, () => null);
 const tokens = text => String(text ?? '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 const nameOf = folder => basename(folder).replace(/_\d+$/, '').replaceAll('-', ' ');
+// The code alone, when only one module has it.
+const codeOf = folder => /^[A-Z]{2,4}\d{4}[A-Z]?\b/.exec(basename(folder))?.[0];
+const shortNames = folders => new Map(folders.map(folder => [folder,
+  codeOf(folder) && folders.filter(other => codeOf(other) === codeOf(folder)).length === 1 ? codeOf(folder) : nameOf(folder)]));
 
 // Everything readable in one module. Parts of one thing (pages of a file, posts of a thread) share a `source`.
 async function* entries(folder) {
-  const data = await json(join(folder, 'data.json'));
+  const data = await readJson(join(folder, 'data.json'));
   const items = name => data?.sections?.[name]?.items ?? [];
   for (const item of items('assignments')) {
     yield { kind: 'assignment', source: `assignment "${line(item.title)}", due ${when(item.due)}`, title: item.title,
@@ -32,15 +38,23 @@ async function* entries(folder) {
       title: item.title, text: item.body, at: Date.parse(item.posted) };
   }
   for (const item of items('content')) {
-    yield { kind: 'content', source: `content list: ${line(item.section)} / ${line(item.title)} [${item.type}]`,
+    if (wanted(item)) continue; // A file, which is listed below.
+    const type = item.type === 'Broken' ? 'file missing on xSiTe itself' : item.type === 'Link' ? 'link' :
+      `${item.type === 'ContentService' && !/\.(mp4|mov|m4v)$/i.test(item.title) ? 'interactive lesson' : 'video or lesson'}, opens only on xSiTe`;
+    let address = '';
+    try { address = ` ${addressOf(data.id, item)}`; } catch { /* Not every link is a real address. */ }
+    yield { kind: 'content', source: `${line(item.section)} / ${line(item.title)} [${type}]${address}`,
       title: `${item.section} ${item.title}`, text: '' };
   }
-  for (const name of await listFiles(folder)) {
+  for (const { name, title } of await fileTitles(folder)) {
+    if (!name) continue;
+    const same = title === name || name.toLowerCase().startsWith(title.toLowerCase());
     // A file whose text cannot be taken can still be found by its name.
     const pages = await pagesOf(folder, name).catch(() => [{ label: '', text: '' }]);
-    for (const { label, text } of pages) yield { kind: 'file', source: `file "${name}"`, part: label, title: name, text };
+    for (const { label, text } of pages) yield { kind: 'file', source: `file "${name}"${same ? '' : ` titled "${title}"`}`,
+      part: label, title: `${name} ${title}`, text };
   }
-  const forums = await json(join(folder, 'forums.json'));
+  const forums = await readJson(join(folder, 'forums.json'));
   for (const topic of forums?.topics ?? []) {
     for (const thread of threads(topic)) {
       const source = `forum thread ${thread.id} "${line(thread.first.subject)}"`;
@@ -63,8 +77,17 @@ async function foldersFor(module, root) {
 function excerpt(text, words) {
   const flat = line(text);
   const lower = flat.toLowerCase();
-  const places = words.map(word => lower.indexOf(word)).filter(index => index >= 0);
-  const start = places.length ? Math.max(0, Math.min(...places) - 60) : 0;
+  // The stretch that holds the most of the words.
+  let start = 0;
+  let most = 0;
+  for (const word of words) {
+    for (let at = lower.indexOf(word), tries = 0; at >= 0 && tries < 50; at = lower.indexOf(word, at + 1), tries += 1) {
+      const from = Math.max(0, at - 60);
+      const near = lower.slice(from, from + EXCERPT);
+      const count = words.filter(other => near.includes(other)).length;
+      if (count > most) [start, most] = [from, count];
+    }
+  }
   return (start ? '…' : '') + flat.slice(start, start + EXCERPT) + (start + EXCERPT < flat.length ? '…' : '');
 }
 
@@ -78,10 +101,12 @@ export async function search({ query, module, limit = 6 }, root = SNAPSHOT_DIR) 
   const words = [...new Set(useful.length ? useful : all)];
   if (!words.length) throw new XsiteError('NO_WORDS', 'Give at least one word to look for.');
 
+  const folders = await foldersFor(module, root);
+  const names = shortNames(folders);
   const documents = [];
   const holding = words.map(() => 0);
   let total = 0;
-  for (const folder of await foldersFor(module, root)) {
+  for (const folder of folders) {
     for await (const entry of entries(folder)) {
       const body = tokens(entry.text);
       const title = tokens(entry.title);
@@ -104,14 +129,14 @@ export async function search({ query, module, limit = 6 }, root = SNAPSHOT_DIR) 
   // One answer per file or thread, with its best parts named.
   const best = [...sources.values()].map(parts => parts.sort((a, b) => b.score - a.score))
     .sort((a, b) => b[0].score - a[0].score);
-  if (!best.length) return 'Nothing found. Files are searched only once downloaded: xsite_download.';
+  if (!best.length) return 'Nothing found. Try fewer or different words.';
   const shown = best.slice(0, Math.min(Math.max(1, limit), 20));
   const missing = words.filter((_, i) => !holding[i]);
   return [
     ...shown.map(parts => {
       const where = parts.filter(part => part.part).slice(0, 4).map(part => part.part).join(', ');
       const text = excerpt(parts[0].text, words);
-      return `- ${nameOf(parts[0].folder)} | ${parts[0].source}${where && ` | ${where}`}${text && `\n  ${text}`}`;
+      return `- ${names.get(parts[0].folder)} | ${parts[0].source}${where && ` | ${where}`}${text && `\n  ${text}`}`;
     }),
     ...(best.length > shown.length ? [`${best.length - shown.length} more places. Add a word or a module to narrow it.`] : []),
     ...(missing.length ? [`Not found anywhere: ${missing.join(', ')}.`] : []),

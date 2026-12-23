@@ -10,7 +10,7 @@ const passing = status => status === 0 || status === 429 || status >= 500;
 // A read that fails in a way that may pass is tried once more.
 export const pageGet = (page, pause = 1000) => async path => {
   const ask = () => page.evaluate(async url => {
-    const response = await fetch(url);
+    const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
     return { status: response.status, body: response.ok ? await response.json() : null };
   }, path).catch(() => ({ status: 0, body: null }));
   const answer = await ask();
@@ -74,7 +74,8 @@ export async function content(get, base) {
         id: topic.TopicId,
         title: topic.Title,
         section: trail.join(' / '),
-        type: file ? (/\.([a-z0-9]{1,5})($|\?)/i.exec(topic.Url ?? '')?.[1] ?? 'file').toLowerCase() :
+        // Broken: the lecturer's file is gone from xSiTe itself.
+        type: file && topic.IsBroken ? 'Broken' : file ? (/\.([a-z0-9]{1,5})($|\?)/i.exec(topic.Url ?? '')?.[1] ?? 'file').toLowerCase() :
           topic.TypeIdentifier,
         modified: topic.LastModifiedDate ?? null,
         ...(topic.TypeIdentifier === 'Link' && { url: topic.Url }),

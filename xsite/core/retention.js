@@ -1,7 +1,8 @@
 // Downloaded files are a cache. One that has not been read for a while is deleted and fetched again when asked for.
 // Only files this tool saved are touched, and the record of them stays, so they are still listed.
-import { readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { readJson } from './text.js';
 
 const DAY = 86_400_000;
 
@@ -10,7 +11,7 @@ export function keepDays(value = process.env.XSITE_KEEP_DAYS) {
   return Number.isFinite(days) && days > 0 ? days : null;
 }
 
-const load = files => readFile(join(files, '.saved.json'), 'utf8').then(JSON.parse, () => ({}));
+const load = files => readJson(join(files, '.saved.json'), {});
 
 // `keep` holds the names of files saved on purpose, which are never cleared.
 export async function evict(folder, days, now = Date.now(), keep = new Set()) {

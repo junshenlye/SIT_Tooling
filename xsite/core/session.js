@@ -142,8 +142,8 @@ export async function download({ match = '', moduleId, ids, say = () => {}, snap
         continue;
       }
       say(`${module.name}:`);
-      const folder = join(await folderFor(snapshotDir, module), 'files');
-      done.push({ name: module.name, state: 'ok', ...await saveFiles(folder,
+      const folder = await folderFor(snapshotDir, module);
+      done.push({ name: module.name, state: 'ok', folder, ...await saveFiles(join(folder, 'files'),
         ids ? listed.items.filter(item => ids.includes(String(item.id))) : listed.items,
         item => file(`${root}/${module.id}/content/topics/${item.id}/file`), name => say(`  ${name}`), ids) });
     }

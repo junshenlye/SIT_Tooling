@@ -53,7 +53,7 @@ function setup({ flag = 'on.env' } = {}) {
       signedIn();
     } });
   const auto = make();
-  return { sit, auto, make, file, service: createService({ xsite, auto, patience: 2000 }) };
+  return { sit, auto, make, file, service: createService({ xsite, auto, patience: 2000, root: join(directory, 'snapshot') }) };
 }
 const get = service => service.download({ module: 'networks' });
 
@@ -72,19 +72,23 @@ test('an expired session is signed in again and the operation goes on', async ()
   assert.equal(await service.notice({}), null);
 });
 
-test('refresh and status sign in too', async () => {
+test('a refresh signs in, and a status check only looks', async () => {
   const first = setup();
   assert.equal((await first.service.refresh()).state, 'done');
-  assert.deepEqual(first.sit.ran, ['snapshot', 'forums']);
+  assert.deepEqual(first.sit.ran, ['snapshot', 'forums', 'download']);
   const second = setup();
-  assert.equal((await second.service.status()).state, 'active');
-  assert.equal(second.sit.attempts, 1);
+  const { state, auto } = await second.service.status();
+  assert.deepEqual([state, auto, second.sit.attempts], ['expired', true, 0]);
+  await second.service.tasks().catch(() => {});
+  await second.service.health();
+  assert.equal(second.sit.attempts, 0); // Reading what is saved does not either.
 });
 
 test('no saved session, for example after logout, is left alone', async () => {
   const { auto } = setup();
   const xsite = { download: async () => { throw new XsiteError('LOGIN_REQUIRED', 'none'); } };
-  await assert.rejects(get(createService({ xsite, auto: { ...auto, signIn: () => assert.fail('no attempt') } })),
+  await assert.rejects(get(createService({ xsite, root: join(directory, 'snapshot'),
+    auto: { ...auto, signIn: () => assert.fail('no attempt') } })),
     { code: 'LOGIN_REQUIRED' });
 });
 
@@ -172,7 +176,7 @@ test('calls that arrive together share one attempt', async () => {
   const results = await Promise.allSettled([get(service), get(service), service.refresh(), service.status(), get(service)]);
   assert.equal(sit.attempts, 1);
   assert.deepEqual(results.filter(result => result.status === 'rejected').map(result => result.reason.code),
-    Array(3).fill('WAITING_FOR_CODE'));
+    ['WAITING_FOR_CODE', 'WAITING_FOR_CODE', 'BUSY']); // The last came while the refresh was under way.
 
   const direct = setup();
   direct.sit.answer = 'code';

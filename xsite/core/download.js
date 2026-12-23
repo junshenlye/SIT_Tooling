@@ -1,12 +1,13 @@
 // Saves a module's content files, skipping what is already there. Nothing existing is overwritten.
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
+import { readJson } from './text.js';
 
 export const MAX_BYTES = 100 * 1024 * 1024;
 const MEDIA = new Set(['mp4', 'mov', 'm4v', 'avi', 'mkv', 'webm', 'mp3', 'm4a', 'wav']);
 
 // Content types from the list are file extensions for files, and capitalised names for everything else.
-export const wanted = item => /^[a-z0-9]+$/.test(item.type) && !MEDIA.has(item.type);
+export const wanted = item => typeof item.type === 'string' && /^[a-z0-9]+$/.test(item.type) && !MEDIA.has(item.type);
 
 export const pageFile = (page, limit = MAX_BYTES) => async path => {
   const found = await page.evaluate(async ({ url, limit }) => {
@@ -39,15 +40,18 @@ export function fileName(disposition, item) {
   name ||= /filename="?([^";]+)/i.exec(disposition ?? '')?.[1] || `${item.title}.${item.type}`;
   name = name.replace(/[\x00-\x1f/\\:]+/g, ' ').replace(/^[\s.]+/, '').trim();
   const end = extname(name).slice(0, 12);
-  return name.slice(0, name.length - extname(name).length).slice(0, 120) + end || `file.${item.type}`;
+  let start = name.slice(0, name.length - extname(name).length).slice(0, 120);
+  while (Buffer.byteLength(start) > 200) start = start.slice(0, -1); // Linux counts bytes, 255 at most.
+  return start + end || `file.${item.type}`;
 }
 
 const exists = file => stat(file).then(() => true, () => false);
 
-async function free(folder, name) {
+// `taken` holds names that belong to files cleared to save space.
+async function free(folder, name, taken) {
   const end = extname(name);
   let candidate = name;
-  for (let count = 2; await exists(join(folder, candidate)); count += 1) {
+  for (let count = 2; taken.has(candidate) || await exists(join(folder, candidate)); count += 1) {
     candidate = `${name.slice(0, name.length - end.length)} (${count})${end}`;
   }
   return candidate;
@@ -58,7 +62,7 @@ async function free(folder, name) {
 export async function saveFiles(folder, items, get, say = () => {}, restore = []) {
   await mkdir(folder, { recursive: true, mode: 0o700 });
   const record = join(folder, '.saved.json');
-  const saved = await readFile(record, 'utf8').then(JSON.parse, () => ({}));
+  const saved = await readJson(record, {});
   const result = { added: 0, kept: 0, large: [], failed: [] };
   for (const item of items.filter(wanted)) {
     const before = saved[item.id];
@@ -74,8 +78,18 @@ export async function saveFiles(folder, items, get, say = () => {}, restore = []
       result.failed.push(item.title);
       continue;
     }
-    const name = await free(folder, fileName(disposition, item));
-    await writeFile(join(folder, name), bytes, { mode: 0o600, flag: 'wx' });
+    const taken = new Set(Object.values(saved).filter(entry => entry !== before).map(entry => entry.name));
+    const given = fileName(disposition, item);
+    let name = before?.evicted ? before.name : given;
+    // The same bytes under that name are this file: the record of it was lost.
+    const same = !taken.has(name) && (await readFile(join(folder, name)).catch(() => null))?.equals(bytes);
+    if (!same) {
+      name = await free(folder, name, taken);
+      // Written aside, so being stopped halfway leaves no half file.
+      const draft = join(folder, `.${item.id}.part`);
+      await writeFile(draft, bytes, { mode: 0o600 });
+      await rename(draft, join(folder, name));
+    }
     const old = [...(before?.old ?? []), ...(before && before.name !== name ? [before.name] : [])];
     saved[item.id] = { name, modified: item.modified, ...(old.length && { old }) };
     await writeFile(`${record}.new`, JSON.stringify(saved), { mode: 0o600 });

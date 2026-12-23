@@ -61,7 +61,7 @@ test('a saved file survives the cleanup, until it is taken off', async () => {
 test('the refresh cleanup leaves saved files alone', async () => {
   const module = { id: 42, name: 'Programming', open: true };
   const server = createService({ root, days: 3, xsite: {
-    snapshot: async () => {}, allForums: async () => ({ failed: [] }), modules: async () => [module],
+    snapshot: async () => {}, allForums: async () => ({ failed: [] }), modules: async () => [module], download: async () => [],
   } });
   await server.pin({ module: 'programming', file: 'brief' });
   await makeOld();

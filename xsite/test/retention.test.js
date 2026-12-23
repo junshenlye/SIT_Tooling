@@ -86,7 +86,7 @@ test('reading a file starts its days again', async () => {
 test('a refresh clears files of open modules only', async () => {
   await age('Week 1.txt', 4);
   let end = '2000-01-01';
-  const xsite = { snapshot: async () => {}, allForums: async () => ({ failed: [] }),
+  const xsite = { snapshot: async () => {}, allForums: async () => ({ failed: [] }), download: async () => [],
     modules: async () => [{ id: 42, name: 'Networks', open: true, end }] };
   const service = createService({ xsite, root, days: 3 });
   assert.equal((await service.refresh()).state, 'done');

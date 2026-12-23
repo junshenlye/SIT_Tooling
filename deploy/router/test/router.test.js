@@ -13,7 +13,7 @@ test('commands go to the bot that owns them', () => {
   for (const c of ['files', 'xsite']) {
     assert.equal(route(message(`/${c}@SomeBot`)), 'xsite', c);
   }
-  for (const text of ['/start', '/nonsense', '/tasks', '/forums', '/drafts', 'hello', '']) assert.equal(route(message(text)), 'help', text);
+  for (const text of ['/start', '/nonsense', '/tasks', '/forums', '/drafts', '']) assert.equal(route(message(text)), 'help', text);
 });
 
 test('buttons go back to the bot that drew them', () => {
@@ -25,8 +25,13 @@ test('buttons go back to the bot that drew them', () => {
   }
 });
 
+test('plain words look for a file', () => {
+  assert.equal(route(message('week 5 lab')), 'xsite');
+});
+
 test('a sign-in code goes only to xSiTe', () => {
   assert.equal(route(message('123456')), 'xsite');
+  assert.equal(route(message('123 456')), 'xsite');
 });
 
 test('the menu and help list every command', () => {

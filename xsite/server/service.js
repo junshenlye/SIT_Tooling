@@ -1,10 +1,12 @@
 // Everything the tool can do, in one place. The MCP and Telegram layers only call these.
 import { readdir, readFile, stat } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { activity, tasks } from '../core/agenda.js';
-import { describe } from '../core/catalog.js';
 import { SNAPSHOT_DIR, XsiteError } from '../core/config.js';
-import { filePath, listFiles, readText } from '../core/files.js';
+import { filePath, listFiles, outline, readText } from '../core/files.js';
+import { fileTitles, findFiles } from '../core/find.js';
 import { index } from '../core/forums.js';
+import { checkup, failedRefresh, healthReport, markTold, prepare, staleness } from '../core/health.js';
 import { findModule, readBrief, readOverview, readThread } from '../core/library.js';
 import { isCurrent } from '../core/modules.js';
 import { evict, evictedId, keepDays, used } from '../core/retention.js';
@@ -41,13 +43,9 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
   async function status() {
     const found = await xsite.check();
     if (found.state !== 'expired' || !await auto?.enabled()) return found;
-    try {
-      await auto.signIn(found.signedInAt);
-    } catch (error) {
-      if (!(error instanceof XsiteError)) throw error;
-      return { ...found, error: error.code, message: error.message };
-    }
-    return xsite.check();
+    // Only looking: a sign-in could end the owner's own session, so it waits until there is something to read.
+    const stuck = await auto.stuck(found.signedInAt);
+    return stuck ? { ...found, error: stuck.code, message: stuck.message } : { ...found, auto: true };
   }
 
   // Only in modules that xSiTe still serves: a closed module's files could not be fetched again.
@@ -58,14 +56,59 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
     }
   }
 
+  const fetchFiles = (folder, ids) => inTurn(() => signedIn(() =>
+    xsite.download({ moduleId: /_(\d+)$/.exec(folder)?.[1], ids, snapshotDir: root })));
+
+  // By name, or by the words a person would use. One that was never saved is fetched.
+  async function locate(folder, file) {
+    // The title on xSiTe goes before a similar file name: the two can disagree.
+    const asked = String(file ?? '').trim().toLowerCase();
+    const titled = (await fileTitles(folder)).filter(entry => entry.name && entry.title.toLowerCase() === asked);
+    if (titled.length === 1 && !(await listFiles(folder)).some(name => name.toLowerCase() === asked)) {
+      return filePath(folder, titled[0].name);
+    }
+    try {
+      return await filePath(folder, file);
+    } catch (error) {
+      if (error.code !== 'NO_SUCH_FILE') throw error;
+      const all = await findFiles(folder, file);
+      const top = all.filter(entry => entry.score === all[0].score);
+      const best = all.length === 1 || (top.length === 1 && top[0].sure) ? top : all; // Otherwise the caller chooses.
+      if (!best.length) throw error;
+      if (best.length > 1) {
+        throw new XsiteError('SEVERAL_FILES', `Several files match: ${best.slice(0, 15).map(entry => entry.title).join(', ')}`);
+      }
+      const [{ id, name }] = best;
+      if (name) return filePath(folder, name);
+      await fetchFiles(folder, [String(id)]);
+      const got = (await findFiles(folder, file)).find(entry => entry.id === id)?.name;
+      if (!got) throw new XsiteError('NO_SUCH_FILE', `xSiTe lists "${best[0].title}" but did not give it.`);
+      return filePath(folder, got);
+    }
+  }
+
+  // Every file saved and its text taken out, so a search covers the whole module without anyone asking first.
+  async function gather(downloads) {
+    const prepared = new Map();
+    for (const { folder } of downloads.filter(entry => entry.folder)) {
+      let found = await prepare(folder);
+      if (found.cleared.length) { // Cleared before its text was kept.
+        const ids = (await Promise.all(found.cleared.map(name => evictedId(folder, name)))).filter(id => id !== null);
+        await xsite.download({ moduleId: /_(\d+)$/.exec(folder)?.[1], ids, snapshotDir: root });
+        found = await prepare(folder);
+      }
+      prepared.set(folder, found);
+    }
+    return prepared;
+  }
+
   // The path of a downloaded file, fetching it again first if it was cleared.
   async function available(module, file) {
     const folder = await moduleFolder(module);
-    let found = await filePath(folder, file);
+    let found = await locate(folder, file);
     const id = await evictedId(folder, found.name);
     if (id !== null) {
-      await inTurn(() => signedIn(() =>
-        xsite.download({ moduleId: /_(\d+)$/.exec(folder)?.[1], ids: [id], snapshotDir: root })));
+      await fetchFiles(folder, [id]);
       found = await filePath(folder, found.name);
       if (await evictedId(folder, found.name) !== null) {
         throw new XsiteError('NO_SUCH_FILE', `${found.name} was cleared to save space and xSiTe would not give it again.`);
@@ -80,17 +123,31 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
   let running; // The refresh under way.
   let last; // How the newest refresh ended.
   function startRefresh() {
-    running ??= inTurn(() => signedIn(async () => {
-      await xsite.snapshot({ snapshotDir: root });
-      const { failed } = await xsite.allForums({ snapshotDir: root });
-      if (days) await clearOldFiles();
-      return { at: now(), failedForums: failed };
-    })).then(
+    // Each step signs in by itself if it must: running the first ones twice would make new posts look old.
+    running ??= inTurn(async () => {
+      const taken = await signedIn(() => xsite.snapshot({ snapshotDir: root }));
+      const { failed } = await signedIn(() => xsite.allForums({ snapshotDir: root }));
+      const downloads = await signedIn(() => xsite.download({ snapshotDir: root }));
+      const prepared = await signedIn(() => gather(downloads));
+      const { problems, fresh } = await checkup({ root, modules: taken?.modules, downloads, failedForums: failed, prepared, now: now() });
+      // Files that stay a day longer are no reason to call the reading failed.
+      if (days) await clearOldFiles().catch(error => console.error(`Old files were not cleared: ${error.message}`));
+      return { at: now(), problems, fresh };
+    }).then(
       done => (last = { state: 'done', ...done }),
-      error => (last = { state: 'failed', at: now(), error: error.code ?? 'FAILED',
-        message: error instanceof XsiteError ? error.message : 'The refresh failed.' }),
+      async error => {
+        const message = error instanceof XsiteError ? error.message : 'The refresh failed.';
+        if (!(error instanceof XsiteError)) console.error(error);
+        await failedRefresh(message, root, now());
+        return (last = { state: 'failed', at: now(), error: error.code ?? 'FAILED', message });
+      },
     ).finally(() => { running = undefined; });
     return running;
+  }
+
+  // Waiting for a whole refresh would take longer than a caller waits.
+  function notDuringRefresh() {
+    if (running) throw new XsiteError('BUSY', 'xSiTe is being read right now, new files and forums included. Try again in a minute.');
   }
 
   let signing; // { asked, done, answer, said }
@@ -113,40 +170,74 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
     return state;
   }
 
+  // An answer from an old reading says so.
+  const dated = async text => (await Promise.all([staleness(root, now()), text])).join('');
   const moduleFolder = module => findModule(String(module ?? ''), root);
   const folders = async () => (await readdir(root, { withFileTypes: true }).catch(() => []))
     .filter(entry => entry.isDirectory()).map(entry => entry.name);
-  const label = folder => folder.replace(/_\d+$/, '').replaceAll('-', ' ');
+  const label = folder => folder.replace(/_\d+$/, '').replaceAll('-', ' ').replace(/ (AY)?\d{4}( \d{2,4})?( T\d)?$/, '').trim();
 
   return {
     // Reading what is already on disk.
-    overview: () => readOverview(root),
-    tasks: () => tasks(root, now()),
-    activity: () => activity(root),
+    overview: () => dated(readOverview(root)),
+    tasks: () => dated(tasks(root, now())),
+    activity: () => dated(activity(root, now())),
     module: ({ module, part, offset = 0 }) =>
-      readBrief(String(module ?? ''), part, Math.max(0, Number(offset) || 0), root),
-    search: input => search(input, root),
-    hints: ({ module }) => hints({ module: String(module ?? '') }, root),
+      dated(readBrief(String(module ?? ''), part, Math.max(0, Number(offset) || 0), root)),
+    search: input => dated(search(input, root)),
+    hints: ({ module }) => dated(hints({ module: String(module ?? '') }, root)),
+    // `told`: problems that the owner has now heard about.
+    async health({ told } = {}) {
+      if (Array.isArray(told)) await markTold(told.map(String), root);
+      return healthReport(root, now());
+    },
+    // Files from every module that match a person's words, for buttons on Telegram.
+    async find({ query }) {
+      const found = [];
+      for (const folder of await folders()) {
+        for (const { name, shown, score, loose } of await findFiles(`${root}/${folder}`, query, label(folder))) {
+          if (name) found.push({ module: folder, file: name, title: shown.title, score, loose });
+        }
+      }
+      const exact = found.filter(entry => !entry.loose);
+      const best = (exact.length ? exact : found).sort((a, b) => b.score - a.score);
+      const many = new Set(best.map(entry => entry.module)).size > 1;
+      return { loose: !exact.length, total: best.length, files: best.slice(0, 8).map(({ module, file, title }) =>
+        ({ module, file, title: many ? `${/^[A-Z]{3}(\d{4})/.exec(module)?.[1] ?? label(module).split(' ').slice(0, 2).join(' ')} · ${title}` : title })) };
+    },
     files: async ({ module }) => listFiles(await moduleFolder(module)),
-    async read({ module, file, offset = 0, pages }) {
-      const { folder, name } = await available(module, file);
-      return readText(folder, name, Math.max(0, Number(offset) || 0), pages);
+    async read({ module, file, offset = 0, pages, outline: short }) {
+      const folder = await moduleFolder(module);
+      const { name, path } = await locate(folder, file);
+      const take = () => short ? outline(folder, name) : readText(folder, name, Math.max(0, Number(offset) || 0), pages);
+      // The text of a cleared file is still here, so reading it needs neither xSiTe nor a sign-in.
+      const text = await take().catch(async error => {
+        if (error.code !== 'NO_SUCH_FILE') throw error;
+        await available(basename(folder), name);
+        return take();
+      });
+      await used(path);
+      await shelf.opened(folder, name).catch(() => {});
+      const title = (await fileTitles(folder)).find(entry => entry.name === name)?.title ?? name;
+      const plain = value => value.toLowerCase().replace(/\.[a-z0-9]+$/, '').replace(/[^a-z0-9]+/g, '');
+      return plain(title) === plain(name) ? text : `On xSiTe this is titled "${title}".\n${text}`;
     },
     thread: ({ module, thread }) => readThread(module, thread, root),
     // What /files shows. `module` in each answer is the folder name, which names one module exactly.
     async shelf() {
       const all = await folders();
-      const listed = new Map(await Promise.all(all.map(async folder => [folder, await listFiles(`${root}/${folder}`)])));
+      const listed = new Map(await Promise.all(all.map(async folder =>
+        [folder, new Map((await fileTitles(`${root}/${folder}`)).filter(file => file.name).map(file => [file.name, file.shown.title]))])));
       const { saved, recent } = await shelf.load();
-      const show = entries => entries.filter(entry => listed.get(entry.folder)?.includes(entry.name))
-        .map(entry => ({ module: entry.folder, file: entry.name, title: describe(entry.name).title }));
+      const show = entries => entries.filter(entry => listed.get(entry.folder)?.has(entry.name))
+        .map(entry => ({ module: entry.folder, file: entry.name, title: listed.get(entry.folder).get(entry.name) }));
       return { saved: show(saved), recent: show(recent),
-        modules: all.filter(folder => listed.get(folder).length).sort()
-          .map(folder => ({ module: folder, label: label(folder), count: listed.get(folder).length })) };
+        modules: all.filter(folder => listed.get(folder).size).sort()
+          .map(folder => ({ module: folder, label: label(folder), count: listed.get(folder).size })) };
     },
     async catalog({ module }) {
-      const names = await listFiles(await moduleFolder(module));
-      return names.map(file => ({ file, ...describe(file) }))
+      const files = (await fileTitles(await moduleFolder(module))).filter(file => file.name);
+      return files.map(({ name, shown }) => ({ file: name, ...shown }))
         .sort((a, b) => a.title.localeCompare(b.title, 'en', { numeric: true }));
     },
     // Keeps a file under Saved, fetching it first if it was cleared, or takes it off again.
@@ -169,18 +260,19 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
 
     // Reading xSiTe.
     status: () => running || signing ? Promise.resolve({ state: 'busy', last }) :
-      inTurn(async () => ({ ...await status(), last })),
+      inTurn(async () => ({ ...await status(), last, health: await healthReport(root, now()) })),
     async refresh() {
       const job = startRefresh();
       let timer;
       const waited = new Promise(resolve => { timer = setTimeout(resolve, patience, { state: 'running' }); });
       return Promise.race([job, waited]).finally(() => clearTimeout(timer));
     },
-    download: ({ module }) => inTurn(() => signedIn(() => {
+    download: async ({ module }) => notDuringRefresh() ?? inTurn(() => signedIn(async () => {
       const id = /_(\d+)$/.exec(String(module ?? ''))?.[1]; // A folder name, from /files.
-      return xsite.download({ ...(id ? { moduleId: id } : { match: String(module ?? '') }), snapshotDir: root });
+      const done = await xsite.download({ ...(id ? { moduleId: id } : { match: String(module ?? '') }), snapshotDir: root });
+      return done.map(({ folder, ...entry }) => entry);
     })),
-    forums: ({ module }) => inTurn(() => signedIn(async () =>
+    forums: async ({ module }) => notDuringRefresh() ?? inTurn(() => signedIn(async () =>
       index(await xsite.forums({ match: String(module ?? ''), snapshotDir: root }), 40))),
 
     // For the owner only.

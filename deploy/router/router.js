@@ -12,17 +12,19 @@ const RBS_COMMANDS = new Set(['book', 'room', 'badminton', 'pool', 'tennis', 'sp
 const XSITE_BUTTONS = new Set(['refresh', 'signin', 'files', 'list', 'mod', 'cat', 'get', 'down']);
 
 export const HELP = ['Booking', ...COMMANDS.slice(0, 7).map(c => `/${c.command}  ${c.description}`), '', 'xSiTe',
-  ...COMMANDS.slice(7).map(c => `/${c.command}  ${c.description.replace('xSiTe: ', '')}`)].join('\n');
+  ...COMMANDS.slice(7).map(c => `/${c.command}  ${c.description.replace('xSiTe: ', '')}`),
+  '', 'Or type what you want, like: week 5 lab'].join('\n');
 
 export function route(update) {
   const press = update.callback_query;
   if (press) return XSITE_BUTTONS.has(String(press.data).split('|')[0]) ? 'xsite' : 'rbs';
   const text = update.message?.text?.trim() ?? '';
   // A sign-in code. Only the xSiTe bot ever asks for one.
-  if (/^\d{4,10}$/.test(text)) return 'xsite';
+  if (/^[\d\s]{4,14}$/.test(text)) return 'xsite';
   const command = text.startsWith('/') ? text.slice(1).split(/[\s@]/)[0] : '';
   if (XSITE_COMMANDS.has(command)) return 'xsite';
   if (RBS_COMMANDS.has(command)) return 'rbs';
+  if (text && !text.startsWith('/')) return 'xsite'; // Words: xSiTe finds files by them.
   return 'help';
 }
 
