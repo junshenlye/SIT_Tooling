@@ -104,6 +104,7 @@ live at the root.
 ## Contributing
 
 This is a personal project. If you fork it, read [AGENTS.md](AGENTS.md) first, and never test against the real SIT
-systems from automated tests.
+systems from automated tests. Every pull request runs all the tests. A nightly agent, once switched on, works from
+[.github/FACTORY.md](.github/FACTORY.md) and opens pull requests for a person to merge.
 
 No licence has been chosen yet, so all rights are reserved by the author.

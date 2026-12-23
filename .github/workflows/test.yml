@@ -1,0 +1,30 @@
+# Every suite on every pull request. The tests use fakes: no secrets, and nothing reaches SIT.
+name: test
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        folder: [RBS, xsite, deploy/hub, deploy/router]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: if [ -f package-lock.json ]; then npm ci --ignore-scripts; fi
+        working-directory: ${{ matrix.folder }}
+      - run: npm test
+        working-directory: ${{ matrix.folder }}
