@@ -122,8 +122,11 @@ Then ask in plain words: *"What did I miss on the forums?"*, *"Get the INF1001 l
 
 | Tool | Does | Contacts xSiTe |
 | --- | --- | :---: |
-| `xsite_overview`, `xsite_module`, `xsite_tasks` | Read the last snapshot | no |
-| `xsite_read_file` | The text of a downloaded file | only if the file was cleared |
+| `xsite_search` | Find words in everything already read; names the page, slide or post | no |
+| `xsite_exam_hints` | Sentences about what is tested, the format, marks and hints, with sources | no |
+| `xsite_overview`, `xsite_tasks` | Read the last snapshot | no |
+| `xsite_module` | One module in brief, or one of its lists in full with `part` | no |
+| `xsite_read_file` | The text of a downloaded file, or only some `pages` | only if the file was cleared |
 | `xsite_forum_activity` | Replies and new posts, from the last reading | no |
 | `xsite_refresh` | Take a new snapshot | yes |
 | `xsite_download` | Save one module's new files | yes |
@@ -131,6 +134,9 @@ Then ask in plain words: *"What did I miss on the forums?"*, *"Get the INF1001 l
 | `xsite_thread` | One thread with its replies | no |
 | `xsite_pin_file` | Put a file under Saved in `/files`, or take it off | only if the file was cleared |
 | `xsite_status` | Is the sign-in still good? | yes |
+
+Search and exam hints cover only what is on disk: a file nobody downloaded is found by its title at most. Hints are picked
+by wording, so they can miss things. The text of each file is kept in `files/.text/`, also after the file is cleared.
 
 It cannot sign in, and never sees your password or code: when the session expires, run `node cli/xsite.js login`
 yourself, or see [Signing in again by itself](#signing-in-again-by-itself). The command above runs it on your computer;
