@@ -53,7 +53,7 @@ function setup({ flag = 'on.env' } = {}) {
       signedIn();
     } });
   const auto = make();
-  return { sit, auto, make, file, service: createService({ xsite, auto, patience: 2000 }) };
+  return { sit, auto, make, file, service: createService({ xsite, auto, patience: 2000, root: join(directory, 'snapshot') }) };
 }
 const get = service => service.download({ module: 'networks' });
 
@@ -75,7 +75,7 @@ test('an expired session is signed in again and the operation goes on', async ()
 test('refresh and status sign in too', async () => {
   const first = setup();
   assert.equal((await first.service.refresh()).state, 'done');
-  assert.deepEqual(first.sit.ran, ['snapshot', 'forums']);
+  assert.deepEqual(first.sit.ran, ['snapshot', 'forums', 'download']);
   const second = setup();
   assert.equal((await second.service.status()).state, 'active');
   assert.equal(second.sit.attempts, 1);
@@ -84,7 +84,8 @@ test('refresh and status sign in too', async () => {
 test('no saved session, for example after logout, is left alone', async () => {
   const { auto } = setup();
   const xsite = { download: async () => { throw new XsiteError('LOGIN_REQUIRED', 'none'); } };
-  await assert.rejects(get(createService({ xsite, auto: { ...auto, signIn: () => assert.fail('no attempt') } })),
+  await assert.rejects(get(createService({ xsite, root: join(directory, 'snapshot'),
+    auto: { ...auto, signIn: () => assert.fail('no attempt') } })),
     { code: 'LOGIN_REQUIRED' });
 });
 

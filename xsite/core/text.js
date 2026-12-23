@@ -23,7 +23,7 @@ const decode = value => value.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (whole, name)
   return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
 });
 
-const fromHtml = html => decode(html
+export const fromHtml = html => decode(html
   .replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1\s*>/gi, '')
   .replace(/<a\b[^>]*?href="(https?:[^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, '$2 ($1)')
   .replace(/<img\b[^>]*>/gi, '[image]')

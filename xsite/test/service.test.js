@@ -75,7 +75,7 @@ test('signing in asks for the code and passes it on once', async () => {
 test('a long refresh answers "running" instead of holding the caller', async () => {
   let finish;
   const service = make({ snapshot: () => new Promise(resolve => { finish = resolve; }),
-    allForums: async () => ({ failed: [] }), check: async () => ({ state: 'active' }) });
+    allForums: async () => ({ failed: [] }), download: async () => [], check: async () => ({ state: 'active' }) });
   assert.deepEqual(await service.refresh(), { state: 'running' });
   assert.equal((await service.status()).state, 'busy');
   finish();

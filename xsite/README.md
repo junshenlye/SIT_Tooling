@@ -31,7 +31,23 @@ its own.
      └─ Other
 ```
 
-Every morning it reads xSiTe by itself, and messages you only if it needs a sign-in or the reading failed.
+Or type what you want, such as `week 5 lab` or `1103 project brief`, and tap the file.
+
+Every morning it reads xSiTe by itself, saves new files and checks itself. It messages you only if it needs a sign-in,
+the reading failed or something newly stopped working, and on Mondays to say that it works.
+
+## How you know it works
+
+Each refresh ends with a checkup, shown in `/xsite` and by the tool `xsite_health`:
+
+- every list could be read, and none that was full is suddenly empty: xSiTe can change without giving an error
+- every file was saved and its text could be taken out
+- words taken from each module's files are found again by search
+
+A new problem is sent to Telegram once and stays in `/xsite` until it is solved. Answers made from a reading older than
+36 hours start with a note that says so. **No Monday message means that the server itself is down.**
+
+What it cannot read: videos, and interactive lessons, because opening one marks it as viewed. Search gives their address.
 
 ## Sign in
 
@@ -75,7 +91,7 @@ data interface and is all pages or an error.
 
     node cli/xsite.js snapshot
 
-Writes `snapshot/` (ignored by git): `overview.md` with what is coming up, what changed and what could not be
+Only the lists; the server's refresh also saves files and forums and runs the checkup. Writes `snapshot/` (ignored by git): `overview.md` with what is coming up, what changed and what could not be
 read, unread forum counts, and per current module a `summary.md` and a `data.json` for a model. It holds grades, assignments and
 your submissions, quizzes, due items, announcements and the list of content. No files are downloaded and no
 forum posts are read; see Forums for that. These are your marks: sharing a summary with a model sends it to that model.
@@ -126,16 +142,17 @@ Then ask in plain words: *"What did I miss on the forums?"*, *"Get the INF1001 l
 | `xsite_exam_hints` | Sentences about what is tested, the format, marks and hints, with sources | no |
 | `xsite_overview`, `xsite_tasks` | Read the last snapshot | no |
 | `xsite_module` | One module in brief, or one of its lists in full with `part` | no |
-| `xsite_read_file` | The text of a downloaded file, or only some `pages` | only if the file was cleared |
+| `xsite_health` | The last checkup: what works, and what does not | no |
+| `xsite_read_file` | The text of a file, some `pages`, or an `outline` of them | only if the file is not here |
 | `xsite_forum_activity` | Replies and new posts, from the last reading | no |
-| `xsite_refresh` | Take a new snapshot | yes |
-| `xsite_download` | Save one module's new files | yes |
+| `xsite_refresh` | Read everything again, save new files, run the checkup | yes |
+| `xsite_download` | Save one module's new files now | yes |
 | `xsite_forums` | Read one module's forums, list threads | yes |
 | `xsite_thread` | One thread with its replies | no |
 | `xsite_pin_file` | Put a file under Saved in `/files`, or take it off | only if the file was cleared |
 | `xsite_status` | Is the sign-in still good? | yes |
 
-Search and exam hints cover only what is on disk: a file nobody downloaded is found by its title at most. Hints are picked
+Search and exam hints cover what the last refresh saved. Hints are picked
 by wording, so they can miss things. The text of each file is kept in `files/.text/`, also after the file is cleared.
 
 It cannot sign in, and never sees your password or code: when the session expires, run `node cli/xsite.js login`

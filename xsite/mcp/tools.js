@@ -41,9 +41,10 @@ export function createMcpServer(api) {
     'titles, content sections and downloaded files. `part` gives one list in full; "assignments" adds their instructions.' + UNTRUSTED,
     { module, part: z.enum(PARTS).optional(), offset: z.number().int().min(0).optional() }, local,
     input => api.module(input));
-  register('xsite_read_file', 'The text of one downloaded file (PDF, Word, PowerPoint or code). Give `pages` when ' +
-    'you know them. Long files come in parts. Download first if it is not listed.' + UNTRUSTED,
-    { module, file: z.string().min(2).describe('Its name, or a distinct part of it'),
+  register('xsite_read_file', 'The text of one file (PDF, Word, PowerPoint or code). For a long deck ask for ' +
+    '`outline` first, then the `pages` you need. Fetched from xSiTe if it is not here yet.' + UNTRUSTED,
+    { module, file: z.string().min(2).describe('Its name, or words such as "week 5 lab"'),
+      outline: z.boolean().optional().describe('true for only the start of every page'),
       pages: z.string().max(20).optional().describe('Pages or slides, like "4" or "4-7"'),
       offset: z.number().int().min(0).optional() }, local, input => api.read(input));
   register('xsite_forum_activity', 'Across all modules: replies to you, new posts, and topics where you still ' +
@@ -58,10 +59,12 @@ export function createMcpServer(api) {
     'one they will clearly want again, such as an assignment brief or rubric. Say that you did. Download first if ' +
     'it is not listed.', { module, file: z.string().min(2).describe('Its name, or a distinct part of it'),
       remove: z.boolean().optional().describe('true to take it off Saved') }, saves, input => api.pin(input));
-  register('xsite_refresh', 'Takes a new snapshot and reads every forum (minutes). If it answers "running", ' +
+  register('xsite_refresh', 'Reads everything again, saves new files and runs the checkup (a minute or more). If it answers "running", ' +
     'check xsite_status later.' + UNTRUSTED, {}, saves, () => api.refresh({}));
-  register('xsite_download', "Saves one module's new documents, slides and code files (no video). Only when the " +
-    'user asks for files or one is needed to help them.', { module }, saves, input => api.download(input));
+  register('xsite_health', 'Whether xSiTe reading still works: the last full reading, how many files can be searched, ' +
+    'and every problem found by the checkup after it.', {}, local, () => api.health({}));
+  register('xsite_download', "Saves one module's new documents, slides and code files now (no video). A refresh " +
+    'already does this for every module.', { module }, saves, input => api.download(input));
   register('xsite_status', 'Whether the saved xSiTe session works, and how the last refresh went. If sign-in is ' +
     'needed, ask the user to send /xsite to their xSiTe bot; if it is waiting for a code, ask them to finish on ' +
     'Telegram. Never ask for a password or code.',

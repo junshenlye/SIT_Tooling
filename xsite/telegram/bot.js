@@ -9,16 +9,17 @@ export const COMMANDS = [
   { command: 'files', description: 'Your lecture notes, labs and briefs' },
   { command: 'xsite', description: 'Sign in or refresh xSiTe' },
 ];
-const HELP = COMMANDS.map(({ command, description }) => `/${command}  ${description}`).join('\n');
+const HELP = `${COMMANDS.map(({ command, description }) => `/${command}  ${description}`).join('\n')}\n\n` +
+  'Or type what you want, like: week 5 lab';
 
 const PAGE = 20;
 
 const CODE_TIME = 3 * 60_000;
 const short = text => text.length > 40 ? `${text.slice(0, 39)}…` : text;
 const chunks = text => text.match(/[\s\S]{1,3800}/g) ?? [''];
+const bullets = lines => lines.map(text => `• ${text}`).join('\n');
 const refreshWords = result => result.state === 'running' ? 'Still reading xSiTe. Check /xsite in a few minutes.' :
-  result.state === 'done' ? `Read xSiTe.${result.failedForums?.length ?
-    ` Forums not read: ${result.failedForums.join(', ')}.` : ''}` :
+  result.state === 'done' ? `Read xSiTe.${result.problems?.length ? ` These did not work:\n${bullets(result.problems)}` : ''}` :
   result.error === 'LOGIN_REQUIRED' ? 'xSiTe needs you to sign in: /xsite' :
   result.error === 'WAITING_FOR_CODE' ? 'xSiTe needs your Authenticator code to sign in: /xsite' :
   `Refresh failed: ${result.message}`;
@@ -73,13 +74,14 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     async xsite(chat) {
       // Checking opens a browser and loads xSiTe, which takes a while, so say something first.
       const waiting = (await telegram('sendMessage', { chat_id: chat, text: 'Checking xSiTe…' }))?.message_id;
-      const { state, last, message } = await xsite.status({}).catch(async error => {
+      const { state, last, message, health } = await xsite.status({}).catch(async error => {
         if (waiting) await telegram('deleteMessage', { chat_id: chat, message_id: waiting }).catch(() => {});
         throw error;
       });
       const words = { active: 'Signed in.', renewed: 'Signed in.', busy: 'Busy reading or signing in.',
         none: 'Not signed in.', expired: 'Signed out.' }[state] ?? `Session: ${state}.`;
-      const read = !last ? '' : last.state === 'done' ? `\nLast read: ${when(last.at)}` : `\n${refreshWords(last)}`;
+      const read = health ? `\n\n${health}` : !last ? '' :
+        last.state === 'done' ? `\nLast read: ${when(last.at)}` : `\n${refreshWords(last)}`;
       await menu(chat, waiting, `xSiTe: ${words}${message ? `\n${message}` : ''}${read}`,
         [[button('Sign in', 'signin'), button('Refresh', 'refresh')]]);
     },
@@ -92,6 +94,12 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
       ];
       await menu(chat, message, rows.length ? 'Your files' :
         'No files yet. Ask Claude to download a module, then try again.', rows);
+    },
+    // Words instead of a command: the files they fit.
+    async find(chat, words) {
+      const found = await xsite.find({ query: words });
+      await say(chat, found.length ? 'Tap one to get it:' : `No file matches "${short(words)}".\n\n${HELP}`,
+        found.length ? found.map(fileButton) : undefined);
     },
     async list(chat, which, message) {
       const found = (await xsite.shelf({}))[which === 'saved' ? 'saved' : 'recent'];
@@ -157,7 +165,8 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
         await xsite.code({ code: text });
         return await signedIn(chat);
       }
-      if (!press) kind = text.startsWith('/') ? text.slice(1).split(/[\s@]/)[0] : 'start';
+      if (!press && text.startsWith('/')) kind = text.slice(1).split(/[\s@]/)[0];
+      else if (!press) [kind, value] = text ? ['find', text] : ['start'];
       const action = Object.hasOwn(actions, kind) ? actions[kind] : kind === 'x' ? null : actions.start;
       const once = `${kind}|${value}`;
       if (!action || busy.has(once)) return;
@@ -175,7 +184,8 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     }
   }
 
-  // The daily reading of xSiTe. It says nothing unless it needs you.
+  // The daily reading of xSiTe. It says nothing unless it needs you or something newly stopped working. On Mondays it
+  // says that it works, so that silence for over a week means something is wrong.
   async function daily(chat) {
     try {
       let result = await xsite.refresh({});
@@ -184,7 +194,11 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
         const { state, last } = await xsite.status({});
         if (state !== 'busy' && last) result = last;
       }
-      if (result.state === 'done') return;
+      if (result.state === 'done') {
+        if (result.fresh?.length) await say(chat, `xSiTe was read, but this stopped working:\n${bullets(result.fresh)}`);
+        else if (new Date(now() + 8 * 3_600_000).getUTCDay() === 1) await say(chat, `Weekly check. ${await xsite.health({})}`);
+        return;
+      }
       await say(chat, refreshWords(result), ['LOGIN_REQUIRED', 'WAITING_FOR_CODE'].includes(result.error) ?
         [[button('Sign in', 'signin')]] : undefined);
     } catch (error) {

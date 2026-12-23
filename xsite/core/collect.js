@@ -74,7 +74,8 @@ export async function content(get, base) {
         id: topic.TopicId,
         title: topic.Title,
         section: trail.join(' / '),
-        type: file ? (/\.([a-z0-9]{1,5})($|\?)/i.exec(topic.Url ?? '')?.[1] ?? 'file').toLowerCase() :
+        // Broken: the lecturer's file is gone from xSiTe itself.
+        type: file && topic.IsBroken ? 'Broken' : file ? (/\.([a-z0-9]{1,5})($|\?)/i.exec(topic.Url ?? '')?.[1] ?? 'file').toLowerCase() :
           topic.TypeIdentifier,
         modified: topic.LastModifiedDate ?? null,
         ...(topic.TypeIdentifier === 'Link' && { url: topic.Url }),

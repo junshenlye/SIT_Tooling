@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { XsiteError } from './config.js';
-import { write } from './text.js';
+import { fromHtml, line, write } from './text.js';
 
 export const PART = 30_000;
 const MAX_BYTES = 100 * 1024 * 1024;
@@ -18,6 +18,8 @@ export async function listFiles(folder) {
   return [...new Set([...here, ...cleared])].filter(name => !name.startsWith('.')).sort();
 }
 
+const some = names => names.slice(0, 30).join(', ') + (names.length > 30 ? ` and ${names.length - 30} more` : '');
+
 // Only a name that is in the list is opened, so a path cannot reach anything else.
 export async function filePath(folder, name) {
   const all = await listFiles(folder);
@@ -26,7 +28,7 @@ export async function filePath(folder, name) {
   const found = exact.length ? exact : all.filter(entry => wanted && entry.toLowerCase().includes(wanted));
   if (found.length !== 1) {
     throw new XsiteError(found.length ? 'SEVERAL_FILES' : 'NO_SUCH_FILE',
-      `${found.length ? 'Several files match' : 'No file matches'}. Files: ${(found.length ? found : all).join(', ') || 'none downloaded'}`);
+      `${found.length ? 'Several files match' : 'No file matches'}. Files: ${some(found.length ? found : all) || 'none downloaded'}`);
   }
   return { name: found[0], path: join(folder, 'files', found[0]) };
 }
@@ -37,6 +39,7 @@ const xml = value => value.replace(/<\/(w:p|a:p)>/g, '\n').replace(/<w:tab\b[^>]
 
 async function extract(name, bytes) {
   const type = extname(name).toLowerCase();
+  if (type === '.html' || type === '.htm') return fromHtml(bytes.toString('utf8'));
   if (PLAIN.has(type)) return bytes.toString('utf8');
   if (type === '.pdf') {
     const { extractText, getDocumentProxy } = await import('unpdf');
@@ -60,7 +63,7 @@ async function extract(name, bytes) {
     unzipSync(bytes, { filter: file => (names.push(file.name), false) });
     return `A zip holding:\n${names.join('\n')}`;
   }
-  throw new XsiteError('UNREADABLE_FILE', `Text cannot be taken from a ${type || 'nameless'} file.`);
+  throw new XsiteError('UNSUPPORTED_FILE', `Text cannot be taken from a ${type || 'nameless'} file.`);
 }
 
 // Taking the text out of a PDF is slow, so it is kept beside the files until the file changes.
@@ -108,6 +111,14 @@ function range(value) {
   const [, from, to = from] = /^\s*(\d+)\s*(?:-\s*(\d+)\s*)?$/.exec(value) ?? [];
   if (!from || Number(to) < Number(from)) throw new XsiteError('BAD_PAGES', 'Give pages like "4" or "4-7".');
   return [Number(from), Number(to)];
+}
+
+// The start of every page, to see what is where before reading.
+export async function outline(folder, name) {
+  const pages = await pagesOf(folder, name);
+  if (!pages[0].label) throw new XsiteError('NO_PAGES', `${name} has no pages. Read it without an outline.`);
+  return `# ${name}: ${pages.length} pages\n\n` +
+    pages.map(page => `${page.number}. ${line(page.text).slice(0, 80) || '(no text)'}`).join('\n');
 }
 
 export async function readText(folder, wanted, offset = 0, pages) {
