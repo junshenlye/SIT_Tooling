@@ -174,6 +174,29 @@ yourself, or see [Signing in again by itself](#signing-in-again-by-itself). The 
 to use it from the Claude app on a phone, run it as a service with [`deploy/`](../deploy/README.md). What the model reads,
 including your marks, is sent to that model.
 
+### The study skill
+
+[`skills/study`](skills/study/SKILL.md) tells Claude how to use these tools as a coach: say *"quiz me on week 5"*,
+*"plan my week"* or *"help me start the project"*. It needs the tools above, and does not write graded work for you.
+
+**Claude app, phone included.** Add the connector first ([`deploy/`](../deploy/README.md)). Then, on a computer:
+
+    cd xsite/skills && zip -r ~/Desktop/study.zip study
+
+1. In [claude.ai](https://claude.ai/settings/capabilities), Settings > Capabilities, turn on code execution.
+2. Open [your skills](https://claude.ai/customize/skills/yours), **Add** > **Upload skill** (or **Upload plugin**), choose
+   the ZIP and turn the skill on. It belongs to your account, so the phone app has it too.
+
+After a change to the skill, upload it again.
+
+**Claude Code.** Recent versions fetch the skills of your Claude account by themselves. Without that, link the folder,
+then use `/study` or plain words:
+
+    mkdir -p ~/.claude/skills && ln -s /absolute/path/to/SIT_Tooling/xsite/skills/study ~/.claude/skills/study
+
+How this works: [custom skills](https://claude.com/docs/skills/how-to), [where skills
+load](https://claude.com/docs/plugins/platform-support), [Claude Code](https://code.claude.com/docs/en/skills).
+
 ## What xSiTe hands over
 
     node scripts/survey.js   # read-only; prints counts and field names, never your marks or anyone's text
