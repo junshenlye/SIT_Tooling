@@ -15,10 +15,18 @@ const HELP = `${COMMANDS.map(({ command, description }) => `/${command}  ${descr
 const PAGE = 20;
 
 const CODE_TIME = 3 * 60_000;
-const short = text => text.length > 40 ? `${text.slice(0, 39)}…` : text;
+// The end of a name often tells two apart, so the middle is what goes.
+const short = text => text.length > 40 ? `${text.slice(0, 22)}…${text.slice(-17)}` : text;
+const OLD = 'That button has expired. Send /files, or type what you want.';
+// What the server says to a model is not what the owner needs to read.
+const PLAIN = {
+  LOGIN_REQUIRED: 'Signed out. Tap Sign in.',
+  WAITING_FOR_CODE: 'Signed out. Have your Authenticator code ready, then tap Sign in.',
+  LOGIN_BLOCKED: 'Signed out, and sign-in is blocked. It has to be fixed on the server.',
+};
 const chunks = text => text.match(/[\s\S]{1,3800}/g) ?? [''];
 const bullets = lines => lines.map(text => `• ${text}`).join('\n');
-const refreshWords = result => result.state === 'running' ? 'Still reading xSiTe. Check /xsite in a few minutes.' :
+const refreshWords = result => result.state === 'running' ? 'xSiTe is taking very long. See /xsite later.' :
   result.state === 'done' ? `Read xSiTe.${result.problems?.length ? ` These did not work:\n${bullets(result.problems)}` : ''}` :
   result.error === 'LOGIN_REQUIRED' ? 'xSiTe needs you to sign in: /xsite' :
   result.error === 'WAITING_FOR_CODE' ? 'xSiTe needs your Authenticator code to sign in: /xsite' :
@@ -28,8 +36,9 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
   pause = () => delay(30_000) }) {
   const buttons = new Map(); // Short keys, because a button holds only 64 bytes.
   let count = 0;
+  const born = now().toString(36); // Buttons from before a restart must not mean something else.
   const keep = value => {
-    const key = (++count).toString(36);
+    const key = `${born}-${(++count).toString(36)}`;
     buttons.set(key, value);
     if (buttons.size > 500) buttons.delete(buttons.keys().next().value);
     return key;
@@ -62,9 +71,21 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     await say(chat, `${result.message || 'SIT asks for a code.'}\n\nReply with the code. It is not kept.`);
   }
 
+  // Waits for a refresh that takes longer than one call.
+  async function finished(result) {
+    for (let tries = 0; result.state === 'running' && tries < 60; tries += 1) {
+      await pause();
+      const { state, last } = await xsite.status({});
+      if (state !== 'busy' && last) result = last;
+    }
+    return result;
+  }
+
   async function refresh(chat) {
     await say(chat, 'Reading xSiTe, this takes some minutes...');
-    await say(chat, refreshWords(await xsite.refresh({})));
+    const result = await xsite.refresh({});
+    if (result.state === 'running') await say(chat, 'Still reading. I will tell you when it is done.');
+    await say(chat, refreshWords(await finished(result)));
   }
 
   const actions = {
@@ -74,16 +95,18 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     async xsite(chat) {
       // Checking opens a browser and loads xSiTe, which takes a while, so say something first.
       const waiting = (await telegram('sendMessage', { chat_id: chat, text: 'Checking xSiTe…' }))?.message_id;
-      const { state, last, message, health } = await xsite.status({}).catch(async error => {
+      const { state, last, message, error, health } = await xsite.status({}).catch(async error => {
         if (waiting) await telegram('deleteMessage', { chat_id: chat, message_id: waiting }).catch(() => {});
         throw error;
       });
       const words = { active: 'Signed in.', renewed: 'Signed in.', busy: 'Busy reading or signing in.',
         none: 'Not signed in.', expired: 'Signed out.' }[state] ?? `Session: ${state}.`;
-      const read = health ? `\n\n${health}` : !last ? '' :
+      const out = ['none', 'expired'].includes(state);
+      const taken = health?.split('\n').find(text => text.startsWith('Last full reading'));
+      const read = out ? `${taken ? `\n${taken}` : ''}\nYour saved files still work: /files` : health ? `\n\n${health}` : !last ? '' :
         last.state === 'done' ? `\nLast read: ${when(last.at)}` : `\n${refreshWords(last)}`;
-      await menu(chat, waiting, `xSiTe: ${words}${message ? `\n${message}` : ''}${read}`,
-        [[button('Sign in', 'signin'), button('Refresh', 'refresh')]]);
+      await menu(chat, waiting, `xSiTe: ${PLAIN[error] ?? words + (message ? `\n${message}` : '')}${read}`,
+        state === 'busy' ? [] : [[out ? button('Sign in', 'signin') : button('Refresh', 'refresh')]]);
     },
     async files(chat, _, message) {
       const { saved, recent, modules } = await xsite.shelf({});
@@ -98,8 +121,12 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     // Words instead of a command: the files they fit.
     async find(chat, words) {
       const found = await xsite.find({ query: words });
-      await say(chat, found.length ? 'Tap one to get it:' : `No file matches "${short(words)}".\n\n${HELP}`,
-        found.length ? found.map(fileButton) : undefined);
+      if (!found.total) {
+        return say(chat, /^(hi|hello|hey|help|thanks|thank you|ok|start)\b/i.test(words) ? HELP :
+          `No file matches "${short(words)}". I only find files: ask Claude questions.\n\n${HELP}`);
+      }
+      const more = found.total > found.files.length ? `\nShowing ${found.files.length} of ${found.total}. Add a word to narrow it.` : '';
+      await say(chat, `${found.loose ? 'No exact match. Closest:' : 'Tap one to get it:'}${more}`, found.files.map(fileButton));
     },
     async list(chat, which, message) {
       const found = (await xsite.shelf({}))[which === 'saved' ? 'saved' : 'recent'];
@@ -108,7 +135,7 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     },
     async mod(chat, key, message) {
       const entry = buttons.get(key);
-      if (!entry) return say(chat, 'That button is old. /files again.');
+      if (!entry) return say(chat, OLD);
       const files = await xsite.catalog({ module: entry.module });
       const rows = ORDER.map(category => [category, files.filter(file => file.category === category).length])
         .filter(([, count]) => count)
@@ -118,7 +145,7 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     },
     async cat(chat, key, message) {
       const entry = buttons.get(key);
-      if (!entry) return say(chat, 'That button is old. /files again.');
+      if (!entry) return say(chat, OLD);
       const files = (await xsite.catalog({ module: entry.module }))
         .filter(file => file.category === entry.category);
       const page = files.slice(entry.from, entry.from + PAGE);
@@ -132,14 +159,16 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     },
     async down(chat, key) {
       const entry = buttons.get(key);
-      if (!entry) return say(chat, 'That button is old. /files again.');
+      if (!entry) return say(chat, OLD);
       await say(chat, 'Checking xSiTe for new files...');
       const done = await xsite.download({ module: entry.module });
-      await say(chat, done.map(found => `${found.name}: ${found.added ?? 0} new`).join('\n') || 'Nothing matched.');
+      await say(chat, done.map(({ state, added, failed = [] }) => state !== 'ok' ? 'Could not read the files. Try again later.' :
+        `${added ? `${added} new file${added === 1 ? '' : 's'}.` : 'No new files.'}` +
+        `${failed.length ? ` ${failed.length} could not be downloaded.` : ''}`).join('\n') || 'This module is closed.');
     },
     async get(chat, key) {
       const wanted = buttons.get(key);
-      if (!wanted) return say(chat, 'That button is old. /files again.');
+      if (!wanted) return say(chat, OLD);
       const { name, data } = await xsite.file(wanted);
       await telegram('sendDocument', { chat_id: chat, document: { name, bytes: Buffer.from(data, 'base64') } });
     },
@@ -159,10 +188,19 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     const text = update.message?.text?.trim() ?? '';
     let [kind, value] = press ? press.data.split('|') : [];
     try {
-      if (!press && codeWanted > now() && /^\d{4,10}$/.test(text)) {
+      const digits = text.replace(/\s/g, '');
+      const wanted = codeWanted > now();
+      // Six digits are a code even when none is wanted, and never stay in the chat. Four may be a module, like 1103.
+      if (!press && /^\d+$/.test(digits) && digits.length <= 10 && digits.length >= (wanted ? 4 : 6)) {
         codeWanted = 0;
         await telegram('deleteMessage', { chat_id: chat, message_id: message.message_id }).catch(() => {});
-        await xsite.code({ code: text });
+        try {
+          if (!wanted) throw new XsiteError('NO_CODE_WANTED', 'No sign-in is waiting for a code.');
+          await xsite.code({ code: digits });
+        } catch (error) {
+          if (!(error instanceof XsiteError)) throw error;
+          return await say(chat, error.message, [[button('Sign in', 'signin')]]);
+        }
         return await signedIn(chat);
       }
       if (!press && text.startsWith('/')) kind = text.slice(1).split(/[\s@]/)[0];
@@ -178,9 +216,9 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
       }
     } catch (error) {
       if (!(error instanceof XsiteError)) report(error);
-      const words = error.code === 'LOGIN_REQUIRED' ? 'xSiTe needs you to sign in: /xsite' :
-        error instanceof XsiteError ? error.message : 'Something went wrong.';
-      await say(chat, words).catch(report);
+      const words = PLAIN[error.code] ?? (error instanceof XsiteError ? error.message : 'Something went wrong.');
+      await say(chat, words, ['LOGIN_REQUIRED', 'WAITING_FOR_CODE'].includes(error.code) ?
+        [[button('Sign in', 'signin')]] : undefined).catch(report);
     }
   }
 
@@ -188,12 +226,7 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
   // says that it works, so that silence for over a week means something is wrong.
   async function daily(chat) {
     try {
-      let result = await xsite.refresh({});
-      for (let tries = 0; result.state === 'running' && tries < 60; tries += 1) {
-        await pause();
-        const { state, last } = await xsite.status({});
-        if (state !== 'busy' && last) result = last;
-      }
+      const result = await finished(await xsite.refresh({}));
       if (result.state === 'done') {
         if (result.fresh?.length) await say(chat, `xSiTe was read, but this stopped working:\n${bullets(result.fresh)}`);
         else if (new Date(now() + 8 * 3_600_000).getUTCDay() === 1) await say(chat, `Weekly check. ${await xsite.health({})}`);

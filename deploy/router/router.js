@@ -20,7 +20,7 @@ export function route(update) {
   if (press) return XSITE_BUTTONS.has(String(press.data).split('|')[0]) ? 'xsite' : 'rbs';
   const text = update.message?.text?.trim() ?? '';
   // A sign-in code. Only the xSiTe bot ever asks for one.
-  if (/^\d{4,10}$/.test(text)) return 'xsite';
+  if (/^[\d\s]{4,14}$/.test(text)) return 'xsite';
   const command = text.startsWith('/') ? text.slice(1).split(/[\s@]/)[0] : '';
   if (XSITE_COMMANDS.has(command)) return 'xsite';
   if (RBS_COMMANDS.has(command)) return 'rbs';

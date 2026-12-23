@@ -111,9 +111,9 @@ test('the bot answers only its owner and takes a code', async () => {
   await text('/xsite', 2);
   assert.equal(sent.length, 0);
   await text('/xsite');
-  assert.equal(sent.at(-1)[1].text, 'xSiTe: Signed out.');
+  assert.match(sent.at(-1)[1].text, /^xSiTe: Signed out\.\nYour saved files still work/);
   assert.deepEqual(sent.at(-1)[1].reply_markup.inline_keyboard[0].map(found => found.callback_data),
-    ['signin', 'refresh']);
+    ['signin']);
   await text('123456');
   assert.equal(calls.length, 0);
   await bot.handle({ callback_query: { id: 'q', data: 'signin', from: { id: 1 }, message: { chat } } });

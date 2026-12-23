@@ -31,6 +31,7 @@ test('plain words look for a file', () => {
 
 test('a sign-in code goes only to xSiTe', () => {
   assert.equal(route(message('123456')), 'xsite');
+  assert.equal(route(message('123 456')), 'xsite');
 });
 
 test('the menu and help list every command', () => {

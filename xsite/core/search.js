@@ -5,7 +5,8 @@ import { basename, join } from 'node:path';
 import { addressOf } from './catalog.js';
 import { SNAPSHOT_DIR, XsiteError } from './config.js';
 import { wanted } from './download.js';
-import { listFiles, pagesOf } from './files.js';
+import { pagesOf } from './files.js';
+import { fileTitles } from './find.js';
 import { threads } from './forums.js';
 import { findModule } from './library.js';
 import { line, when } from './text.js';
@@ -46,10 +47,13 @@ async function* entries(folder) {
     yield { kind: 'content', source: `${line(item.section)} / ${line(item.title)} [${type}]${address}`,
       title: `${item.section} ${item.title}`, text: '' };
   }
-  for (const name of await listFiles(folder)) {
+  for (const { name, title } of await fileTitles(folder)) {
+    if (!name) continue;
+    const same = title === name || name.toLowerCase().startsWith(title.toLowerCase());
     // A file whose text cannot be taken can still be found by its name.
     const pages = await pagesOf(folder, name).catch(() => [{ label: '', text: '' }]);
-    for (const { label, text } of pages) yield { kind: 'file', source: `file "${name}"`, part: label, title: name, text };
+    for (const { label, text } of pages) yield { kind: 'file', source: `file "${name}"${same ? '' : ` titled "${title}"`}`,
+      part: label, title: `${name} ${title}`, text };
   }
   const forums = await json(join(folder, 'forums.json'));
   for (const topic of forums?.topics ?? []) {
@@ -126,7 +130,7 @@ export async function search({ query, module, limit = 6 }, root = SNAPSHOT_DIR) 
   // One answer per file or thread, with its best parts named.
   const best = [...sources.values()].map(parts => parts.sort((a, b) => b.score - a.score))
     .sort((a, b) => b[0].score - a[0].score);
-  if (!best.length) return 'Nothing found. Files are searched only once downloaded: xsite_download.';
+  if (!best.length) return 'Nothing found. Try fewer or different words.';
   const shown = best.slice(0, Math.min(Math.max(1, limit), 20));
   const missing = words.filter((_, i) => !holding[i]);
   return [
