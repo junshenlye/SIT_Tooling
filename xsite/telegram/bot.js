@@ -8,6 +8,7 @@ const button = (text, data) => ({ text, callback_data: data });
 export const COMMANDS = [
   { command: 'files', description: 'Your lecture notes, labs and briefs' },
   { command: 'xsite', description: 'Sign in or refresh xSiTe' },
+  { command: 'clear', description: 'Empty this chat' },
 ];
 const HELP = `${COMMANDS.map(({ command, description }) => `/${command}  ${description}`).join('\n')}\n\n` +
   'Or type what you want, like: week 5 lab';
@@ -142,7 +143,31 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     await told(done.problems);
   }
 
+  // Deletes the messages with these ids, newest first. Telegram refuses a whole group when one of them is over 48 hours
+  // old, so a refused group is halved until that point is found. False when it was reached.
+  async function wipe(chat_id, ids) {
+    try {
+      await telegram('deleteMessages', { chat_id, message_ids: ids });
+      return true;
+    } catch {
+      if (ids.length === 1) return false;
+      const half = Math.ceil(ids.length / 2);
+      return await wipe(chat_id, ids.slice(0, half)) && wipe(chat_id, ids.slice(half));
+    }
+  }
+  let clearedTo = 0;
+
   const actions = {
+    // Everything in the chat, also what the booking bot said: they share it. The files stay on the server.
+    async clear(chat, _, __, last) {
+      const lowest = Math.max(clearedTo, last - 1000);
+      if (!await wipe(chat, [last])) return say(chat, 'Telegram did not let me clear the chat. Try again later.');
+      for (let top = last - 1; top > lowest; top -= 100) {
+        if (!await wipe(chat, Array.from({ length: Math.min(100, top - lowest) }, (_, i) => top - i))) break;
+      }
+      clearedTo = last;
+      await say(chat, 'Cleared. Messages over two days old stay: Telegram lets only you delete those.');
+    },
     start: chat => say(chat, HELP),
     refresh,
     signin: signIn,
@@ -283,7 +308,7 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
       if (!action || busy.has(once)) return;
       busy.add(once);
       try {
-        await action(chat, value, press && message.message_id);
+        await action(chat, value, press && message.message_id, message.message_id);
       } finally {
         busy.delete(once);
       }

@@ -37,6 +37,9 @@ folder it is in, and many answers are split by module first.
 It looks in the newest trimester first. To narrow it further, pick favourites under `/files` > Choose favourites: a tap on
 the heart adds or removes a module. Everything else stays under Other modules.
 
+`/clear` empties the chat, the booking bot's messages included. Files stay on the server. Telegram does not let a bot
+delete messages over two days old.
+
 Every morning it reads xSiTe by itself, saves new files and checks itself. It messages you only if it needs a sign-in,
 the reading failed or something newly stopped working, and on Mondays to say that it works.
 

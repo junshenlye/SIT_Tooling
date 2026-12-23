@@ -308,3 +308,39 @@ test('many answers: first the module, then pages that together hold every file o
   await press(bot, 'Modules');
   assert.match(sent.at(-1).text, /Which module/);
 });
+
+test('/clear deletes all that Telegram allows, whatever the length of the chat, and nothing without being asked', async () => {
+  for (const [old, recent] of [[0, 1], [0, 250], [3, 1], [70, 130], [500, 99], [1, 100], [0, 1500]]) {
+    const total = old + recent;
+    const there = new Set(Array.from({ length: total }, (_, i) => i + 1));
+    let calls = 0;
+    const said = [];
+    // As Telegram does: at most 100 at once, unknown ones are skipped, and one that is too old refuses them all.
+    const bot = createBot({ xsite: service, userId: 1, telegram: async (method, body) => {
+      if (method === 'sendMessage') return said.push(body.text);
+      assert.equal(method, 'deleteMessages');
+      calls += 1;
+      assert.ok(body.message_ids.length >= 1 && body.message_ids.length <= 100 && body.message_ids.every(id => id >= 1));
+      if (body.message_ids.some(id => id <= old)) throw new Error("message can't be deleted");
+      body.message_ids.forEach(id => there.delete(id));
+    } });
+    const send = (text, from = 1) => bot.handle({ message: { text, chat, from: { id: from }, message_id: total } });
+    await send('hello');
+    await send('/clear', 2);
+    assert.equal(there.size, total);
+    await send('/clear');
+    assert.equal(there.size, Math.max(old, total - 1000), `${old} old, ${recent} recent`);
+    assert.match(said.at(-1), /^Cleared/);
+    assert.ok(calls <= 25, `${calls} calls`);
+  }
+});
+
+test('when Telegram refuses to clear, it says so', async () => {
+  const said = [];
+  const bot = createBot({ xsite: service, userId: 1, telegram: async (method, body) => {
+    if (method === 'deleteMessages') throw new Error('no');
+    said.push(body.text);
+  } });
+  await bot.handle({ message: { text: '/clear', chat, from: { id: 1 }, message_id: 5 } });
+  assert.match(said.join(), /^Telegram did not let me/);
+});

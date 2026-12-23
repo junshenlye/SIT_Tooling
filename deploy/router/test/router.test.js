@@ -10,7 +10,7 @@ test('commands go to the bot that owns them', () => {
   for (const c of ['book', 'room', 'badminton', 'pool', 'tennis', 'sports', 'booking', 'bookings']) {
     assert.equal(route(message(`/${c}`)), 'rbs', c);
   }
-  for (const c of ['files', 'xsite']) {
+  for (const c of ['files', 'xsite', 'clear']) {
     assert.equal(route(message(`/${c}@SomeBot`)), 'xsite', c);
   }
   for (const text of ['/start', '/nonsense', '/tasks', '/forums', '/drafts', '']) assert.equal(route(message(text)), 'help', text);
@@ -35,7 +35,7 @@ test('a sign-in code goes only to xSiTe', () => {
 });
 
 test('the menu and help list every command', () => {
-  assert.equal(COMMANDS.length, 9);
+  assert.equal(COMMANDS.length, 10);
   for (const { command } of COMMANDS) assert.ok(HELP.includes(`/${command}`), command);
 });
 
