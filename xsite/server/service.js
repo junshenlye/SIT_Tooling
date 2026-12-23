@@ -14,6 +14,7 @@ import { evict, evictedId, keepDays, used } from '../core/retention.js';
 import * as session from '../core/session.js';
 import { hints, search } from '../core/search.js';
 import { trimesters } from '../core/catalog.js';
+import { createBrief } from '../core/brief.js';
 import { createShelf } from '../core/shelf.js';
 import { folderFor } from '../core/snapshot.js';
 import { createTodo } from '../core/todo.js';
@@ -25,6 +26,7 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
   const shelf = createShelf(root, now);
   const searches = createSearchLog(root, now);
   const todo = createTodo(root, now);
+  const morning = createBrief(root, now);
   // One browser at a time: two would write the saved session and the snapshot over each other.
   let queue = Promise.resolve();
   const inTurn = task => {
@@ -370,6 +372,8 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
       current.answer(String(code ?? ''));
       return current.done;
     },
+    // The morning message, once a day. `sent` says that the one with that key arrived.
+    brief: async ({ sent } = {}) => (sent ? morning.sent(sent) : morning.next()) ?? null,
     // A message for the owner from the automatic sign-in, if one is waiting.
     notice: async ({ seen }) => (await auto?.notice(seen)) ?? null,
   };

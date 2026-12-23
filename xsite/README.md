@@ -44,8 +44,10 @@ the heart adds or removes a module. Everything else stays under Other modules.
 `/clear` empties the chat, the booking bot's messages included. Files stay on the server. Telegram does not let a bot
 delete messages over two days old.
 
-Every morning it reads xSiTe by itself, saves new files and checks itself. It messages you only if it needs a sign-in,
-the reading failed or something newly stopped working, and on Mondays to say that it works.
+Every morning it reads xSiTe by itself, saves new files and checks itself. Then you get at most one message: what is due in
+the next seven days, new and changed announcements and files, and how much has no date or was not checked, if that changed.
+If the reading failed or it needs a sign-in, the same message says so and how old the list is. With nothing to say it stays
+quiet, except on Mondays, when it says that it works.
 
 ## How you know it works
 
