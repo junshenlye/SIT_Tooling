@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { outlook } from './agenda.js';
-import { dayOf } from './dates.js';
+import { dayOf, startOf } from './dates.js';
 import { wanted } from './download.js';
 import { squash } from './sources.js';
 import { line, readJson, write } from './text.js';
@@ -48,14 +48,27 @@ export function createBrief(root, now = Date.now) {
       // The first time there is nothing to compare with, so nothing is called new.
       if (!before) fresh.news = fresh.files = [];
       const counts = { undated: found.undated.length, unchecked: found.unchecked };
-      const changed = Object.fromEntries(Object.entries(counts).filter(([name, count]) => count !== (before?.[name] ?? 0)));
-      const state = { seen, ...counts };
-      if (!found.week.length && !fresh.news.length && !fresh.files.length && !Object.keys(changed).length) {
-        await store({ ...state, day: before?.day });
+      const changed = Object.fromEntries(Object.entries(counts).filter(([name, count]) => count > (before?.[name] ?? 0)));
+      // Something is named when it is new, when it changed, and on each of the last mornings before it is due. The rest is
+      // only counted. What does not fit counts as not named, so it comes the next morning.
+      const all = [...found.week, ...found.near].map(item => ({ ...item, mark: [item.key, item.date, item.notes?.length ?? 0, item.doubt ?? ''].join('|') }));
+      const due = all.filter(({ mark, soon }) => soon || !before?.named?.includes(mark));
+      const week = due.filter(({ text }) => !text).slice(0, 10);
+      const near = due.filter(({ text }) => text).slice(0, 5);
+      const shown = [...week, ...near];
+      const more = all.length - shown.length;
+      // Due since the last message without having been named shortly before.
+      const passed = before?.soon ? found.late.filter(({ key }) => !before.soon.includes(key)).slice(0, 5) : [];
+      const named = all.map(({ mark }) => mark).filter(mark => before?.named?.includes(mark) || shown.some(item => item.mark === mark));
+      const soon = [...found.late.map(({ key }) => key), ...shown.filter(item => item.soon).map(({ key }) => key)];
+      const monday = new Date(startOf(today) + 8 * 3_600_000).getUTCDay() === 1;
+      const state = { seen, named, soon, ...counts };
+      if (!shown.length && !passed.length && !(more && (monday || found.days > 0)) && !fresh.news.length && !fresh.files.length && !Object.keys(changed).length) {
+        await store({ ...state, soon: before?.soon ?? soon, day: before?.day });
         return null;
       }
       pending = { key: `${today} ${found.taken}`, state: { ...state, day: today } };
-      return { key: pending.key, taken: found.taken, days: found.days, gaps: found.gaps, damaged: found.damaged, week: found.week, ...fresh, ...changed };
+      return { key: pending.key, taken: found.taken, days: found.days, gaps: found.gaps, damaged: found.damaged, passed, week, near, more, ...fresh, ...changed };
     },
     // Known only once it was sent, so a message that was lost comes again.
     async sent(key) {

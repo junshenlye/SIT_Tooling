@@ -124,3 +124,16 @@ test('rule: random text never breaks the reading, and every answer is a real day
     }
   }
 });
+
+test('a point after a weekday or "p.m." does not end the sentence', () => {
+  const days = text => deadlines(text, posted).map(({ day }) => day);
+  assert.deepEqual(days('Juggling test (6pm to 8pm on Wed. 7 October). Bring a pencil.'), ['2026-10-07']);
+  assert.deepEqual(days('Quiz 1 starts at 6 p.m. on 7 Oct.'), ['2026-10-07']);
+});
+
+test('under a title that names work, a line that is labelled as the date counts', () => {
+  const days = (text, title) => deadlines(text, posted, title).map(({ day }) => day);
+  assert.deepEqual(days('Date: 7 October 2026\nTime: 6 pm\nVenue: hall', 'Quiz 3 details'), ['2026-10-07']);
+  assert.deepEqual(days('Details:• Date: This Friday (2 Oct)• Time: 1PM', '[Action Required] Return of kites'), ['2026-10-02']);
+  assert.deepEqual(days('Date: 7 October 2026\nTime: 6 pm', 'Concert'), []);
+});

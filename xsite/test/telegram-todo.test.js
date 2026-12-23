@@ -53,15 +53,15 @@ test('/todo shows this week, later, no date and how many dates are not checked',
 Email and lectures are not included.
 
 Past due
-1. ${when('2026-09-28T10:00:00Z')}: Old quiz (INF9101)
+1. ${when('2026-09-28T10:00:00Z').replace(' 2026', '')}: Old quiz (INF9101)
 
 This week
-2. Mon, 5 Oct 2026, 18:00: Peer quiz (INF9101)
-3. Wed, 7 Oct 2026, 23:59: Report 1 (INF9101)
+2. Mon, 5 Oct, 18:00: Peer quiz (INF9101)
+3. Wed, 7 Oct, 23:59: Report 1 (INF9101)
     Length: 800 words
 
 Later
-4. Fri, 20 Nov 2026, 23:59: Report 2 (INF9101)
+4. Fri, 20 Nov, 23:59: Report 2 (INF9101)
 
 No date
 5. Essay (INF9101)
@@ -112,12 +112,13 @@ test('only the owner ticks: not a stranger, and not the token that a model has',
 
 test('text from a course is shortened, on one line, and stays one message however much there is', async () => {
   site.quizzes = Array.from({ length: 90 }, (_, i) => ({ title: `Quiz ${i} <b>*bold*</b>\n/clear ${'long '.repeat(60)}`, due: '2026-10-05T10:00:00Z' }));
+  site.announcements = [{ title: 'Many', posted: '2026-09-28T02:00:00Z', body: Array.from({ length: 6 }, (_, i) => `The test on ${i + 2} Oct 2026 ${'long '.repeat(40)}.`).join('\n') }];
   await write();
   await start().type('/todo');
   assert.equal(sent.length, 1);
   assert.ok(sent[0].text.length < 3800 && buttons().length <= 100);
   assert.match(sent[0].text, /and \d+ more/);
-  assert.match(sent[0].text, /\n1\. Mon, 5 Oct 2026, 18:00: Quiz 0 <b>\*bold\*<\/b> \/clear long/);
+  assert.match(sent[0].text, /\n1\. Mon, 5 Oct, 18:00: Quiz 0 <b>\*bold\*<\/b> \/clear long/);
 });
 
 test('shortening never cuts an emoji in half, which Telegram would refuse', async () => {
@@ -138,6 +139,7 @@ test('an old reading, an unreadable list and an empty one say so', async () => {
   await rm(join(root, '.todo.json'));
   site = { assignments: [], quizzes: [], announcements: [] };
   await write();
+  await rm(join(root, 'INF9101-Maths-2026-27-T1_1', 'files', 'brief.txt'));
   await start().type('/todo');
   assert.match(sent.at(-1).text, /Nothing to do that I know of\./);
 });
@@ -145,4 +147,38 @@ test('an old reading, an unreadable list and an empty one say so', async () => {
 test('an old tick button says so', async () => {
   await start().tap('tick|gone');
   assert.match(sent.at(-1).text, /button has expired/);
+});
+
+test('a button on an old message never ticks what the item was changed into', async () => {
+  await service.save(report);
+  const bot = start();
+  await bot.type('/todo');
+  const old = buttons().find(({ text }) => text === '✓ 3').callback_data;
+  site.announcements.push({ title: 'New', posted: '2026-09-29T02:00:00Z', body: 'Report 2 is due on 14 Oct 2026.' });
+  await write();
+  await service.save({ module: 'INF9101', id: 't1', title: 'Report 2', due: '2026-10-14', source: 'New', quote: 'Report 2 is due on 14 Oct 2026.', separate: true });
+  await bot.tap(old);
+  assert.match(sent.at(-1).text, /changed.*\/todo/);
+  assert.match(await service.tasks(), /Report 2 \(.*saved as t1/);
+});
+
+test('a date that only a text gives is shown when it is near, as not checked', async () => {
+  site.announcements.push({ title: 'Room', posted: '2026-09-29T02:00:00Z', body: `The juggling test is on 6 Oct 2026, 6 pm. ${'word '.repeat(40)}` });
+  await write();
+  await start().type('/todo');
+  assert.match(sent.at(-1).text, /\n\nThis week, found in texts, not checked\n• Tue, 6 Oct: Room: "The juggling test is on 6 Oct 2026, 6 pm\." \(INF9101\)\n/);
+  assert.match(sent.at(-1).text, /1 more date in announcements/);
+});
+
+test('a button stays within the 64 bytes that Telegram allows, and after a restart ticks nothing', async () => {
+  await service.save({ ...report, title: `Report 1 ${'é'.repeat(100)}` });
+  await start().type('/todo');
+  assert.ok(buttons().every(({ callback_data }) => Buffer.byteLength(callback_data) <= 64));
+  const old = buttons().find(({ text }) => text === '✓ 3').callback_data;
+  now += 1000;
+  const bot = start();
+  await bot.type('/todo');
+  await bot.tap(old);
+  assert.match(sent.at(-1).text, /button has expired/);
+  assert.deepEqual((await service.todo()).ticked, []);
 });

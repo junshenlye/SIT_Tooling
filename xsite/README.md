@@ -44,8 +44,9 @@ the heart adds or removes a module. Everything else stays under Other modules.
 `/clear` empties the chat, the booking bot's messages included. Files stay on the server. Telegram does not let a bot
 delete messages over two days old.
 
-Every morning it reads xSiTe by itself, saves new files and checks itself. Then you get at most one message: what is due in
-the next seven days, new and changed announcements and files, and how much has no date or was not checked, if that changed.
+Every morning it reads xSiTe by itself, saves new files and checks itself. Then you get at most one message. It names a
+deadline when it is new, when it changed, and on the day and the two days before it; the rest of the week is one count. Dates
+that only a text gives are marked as not checked. It also names new and changed announcements and files.
 If the reading failed or it needs a sign-in, the same message says so and how old the list is. With nothing to say it stays
 quiet, except on Mondays, when it says that it works.
 
@@ -189,14 +190,15 @@ xSiTe gives a due date to only part of the work. `xsite_tasks` lists three kinds
 - what xSiTe lists with a due date
 - what it lists without one: practice quizzes and work that has a mark are only counted
 - **dates found in text, not checked**: sentences in announcements and files with a day ahead and a word such as "quiz" or
-  "due", on a day where xSiTe lists nothing for that module. A year that is not written and not certain is called assumed.
+  "due", unless xSiTe lists that work on that day (a listed report does not hide a quiz). A year that is not written and not certain is called assumed.
 
 Claude can write one down with `xsite_task_save`, with what it needs, such as "Length: 800 words". The server keeps it only if
 every quote is really in the announcement, instructions or file that is named, and the day, with its weekday, can be read from
 the quote. If the source changes later, the list says so. A correction shows the earlier day too. Claude cannot tick off, hide
 or remove anything. The items are in `snapshot/.todo.json`.
 
-If a text says that a listed day was moved or cancelled, that is shown with it. The dates are picked by wording, so some are
+If a text says that a listed day was moved or cancelled, or that a quiz starts before the time on xSiTe, that is shown with it.
+Days that are only described, such as "next Friday" or "Friday of that week", are not found. The dates are picked by wording, so some are
 missed. Email, lectures and forum posts are not included.
 
 ## What xSiTe hands over

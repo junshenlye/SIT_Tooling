@@ -107,7 +107,7 @@ test('a cancelled test says so, on its own and beside what xSiTe lists', async (
   await module(MATHS, { quizzes: [{ title: 'Quiz 1', due: '2026-10-07T10:00:00Z' }], announcements: [
     news('A', 'The quiz on 7 Oct is cancelled.'), news('B', 'There will not be any quiz on Wed 14 Oct.')] });
   const text = await tasks(root, NOW);
-  assert.match(text, /Quiz 1 \(INF9101 Maths, quiz\)\n {2}may have changed: "The quiz on 7 Oct is cancelled\." \(announcement "A"\)/);
+  assert.match(text, /Quiz 1 \(INF9101, quiz\)\n {2}may have changed: "The quiz on 7 Oct is cancelled\." \(announcement "A"\)/);
   assert.match(part(text, 'Dates found'), /14 Oct 2026: .*\[may be cancelled or moved\]/);
 });
 
@@ -115,7 +115,7 @@ test('a moved test: the new day is found, and the old day in xSiTe is questioned
   await module(MATHS, { quizzes: [{ title: 'Quiz 1', due: '2026-10-07T10:00:00Z' }],
     announcements: [news('A', 'Quiz 1 has moved from 7 Oct to 14 Oct 2026.')] });
   const text = await tasks(root, NOW);
-  assert.match(text, /Quiz 1 \(INF9101 Maths, quiz\)\n {2}may have changed: "Quiz 1 has moved/);
+  assert.match(text, /Quiz 1 \(INF9101, quiz\)\n {2}may have changed: "Quiz 1 has moved/);
   assert.match(part(text, 'Dates found'), /- Wed, 14 Oct 2026: /);
   assert.doesNotMatch(part(text, 'Dates found'), /- Wed, 7 Oct 2026: /);
 });
@@ -161,4 +161,65 @@ test('rule: a day is listed exactly once, as xSiTe\'s or as found in a text', as
       assert.equal(times, listed.includes(day) || said.includes(day) ? 1 : 0, `round ${round}, day ${day}`);
     }
   }
+});
+
+test('another thing that xSiTe lists on the same day does not hide a quiz', async () => {
+  await module(MATHS, { assignments: [{ title: 'Weekly lab 3', due: '2026-10-07T15:59:00Z' }], announcements: [
+    news('A', 'Quiz 1 is on 7 Oct 2026.'), news('B', 'Weekly lab 3 is due on 7 Oct 2026.')] });
+  const text = await unchecked();
+  assert.match(text, /Quiz 1 is on 7 Oct/);
+  assert.doesNotMatch(text, /Weekly lab 3/);
+});
+
+test('a quiz, a presentation and a report on one day are three lines', async () => {
+  await module(MATHS, { announcements: [news('A', 'Quiz 1 is on 7 Oct 2026.'), news('B', 'The presentation is on 7 Oct 2026.'),
+    news('C', 'Report 1 is due on 7 Oct 2026.'), news('D', 'The tutorial submission on 7 Oct 2026 is cancelled.')] });
+  const text = await unchecked();
+  assert.equal(text.match(/^- /gm).length, 3);
+  assert.match(text, /Quiz 1 is on/);
+  assert.match(text, /The presentation is on/);
+});
+
+test('a day that a test was moved away from is questioned where an older text still gives it', async () => {
+  await module(MATHS, { files: { 'plan.txt': 'Quiz 1, 7 Oct' }, announcements: [news('A', 'Quiz 1 has moved from 7 Oct to 14 Oct 2026.')] });
+  const text = await unchecked();
+  assert.match(text, /- Wed, 7 Oct 2026: .*\[may be cancelled or moved\], and 1 more mention/);
+  assert.match(text, /- Wed, 14 Oct 2026: "Quiz 1 has moved[^[]*\n/);
+});
+
+test('a text that moves a listed test by its name is shown with it, also without the old day', async () => {
+  await module(MATHS, { quizzes: [{ title: 'Quiz 1', due: '2026-10-07T10:00:00Z' }, { title: 'Quiz 2', due: '2026-10-28T10:00:00Z' }],
+    announcements: [news('A', 'Quiz 1 has been brought forward to 5 Oct 2026.')] });
+  const text = await tasks(root, NOW);
+  assert.match(text, /Quiz 1 \(.*\)\n {2}may have changed: "Quiz 1 has been brought forward/);
+  assert.equal(text.match(/may have changed/g).length, 1);
+});
+
+test('a quiz that xSiTe closes later than a text says it starts shows that text', async () => {
+  await module(MATHS, { quizzes: [{ title: 'Quiz 1', due: '2026-10-07T11:05:00Z' }, { title: 'Quiz 2', due: '2026-10-14T10:00:00Z' }],
+    announcements: [news('A', 'Quiz 1 is on 7 Oct from 6pm to 7pm.'), news('B', 'Quiz 2 is on 14 Oct, 6pm.')] });
+  const text = await tasks(root, NOW);
+  assert.match(text, /19:05: Quiz 1 \(.*\)\n {2}another time: "Quiz 1 is on 7 Oct from 6pm to 7pm\." \(announcement "A"\)/);
+  assert.equal(text.match(/another time/g).length, 1);
+});
+
+test('one text with many dates does not push the others out of the short answer', async () => {
+  await module(MATHS, { announcements: [news('Flood', Array.from({ length: 12 }, (_, i) => `Quiz ${i} is on ${i + 2} Oct 2026.`).join('\n')),
+    news('Real', 'The final test is on 20 Oct 2026.')] });
+  const text = await unchecked();
+  assert.match(text, /The final test is on 20 Oct/);
+  assert.equal(text.match(/^- /gm).length, 8);
+});
+
+test('a file that says it is from an earlier year does not lend its dates to this one', async () => {
+  await module(MATHS, { files: { 'old.txt': 'AY2025/26 Trimester 1\nQuiz 1 on 7 Oct', 'new.txt': 'AY2026/27 Trimester 1\nQuiz 2 on 8 Oct' } });
+  const text = await unchecked();
+  assert.match(text, /7 Oct 2026: .*\[year assumed\]/);
+  assert.doesNotMatch(text, /8 Oct 2026: .*assumed/);
+});
+
+test('of several texts about one day, the one that says the time goes first', async () => {
+  await module(MATHS, { announcements: [news('Reminder', 'Do not forget the lab quiz on 7 Oct 2026.'),
+    news('Lab quiz', 'The lab quiz is on 7 Oct 2026, 9am.', '2026-09-20T02:00:00Z')] });
+  assert.match(await unchecked(), /"The lab quiz is on 7 Oct 2026, 9am\." .*and 1 more mention/);
 });

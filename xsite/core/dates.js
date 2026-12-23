@@ -140,15 +140,25 @@ export function timesIn(text) {
   });
 }
 
-const ENDS = new RegExp(`(?<=[.!?])(?<!\\b(?:${MONTHS.join('|')}|sept|no|approx|prof|dr|mr|ms|mdm|e\\.g|i\\.e)\\.)\\s+|\\n+|(?=[•▪●])`, 'i');
+const ENDS = new RegExp(`(?<=[.!?])(?<!\\b(?:${MONTHS.join('|')}|sept|sun|mon|tues?|wed|thu(?:rs?)?|fri|sat|[ap]\\.m|no|approx|prof|dr|mr|ms|mdm|e\\.g|i\\.e)\\.)\\s+|\\n+|(?=[•▪●])`, 'i');
 export const sentences = text => String(text ?? '').split(ENDS).map(line).filter(Boolean);
 
 const WORK = /\b(due|deadlines?|submi(t|ts|tted|tting|ssions?)|quiz(zes)?|tests?|exams?|examinations?|assessments?|assignments?|presentations?|projects?|reports?|hand(ed)?[- ]in|clos(es|ing) (on|date)|mid-?terms?|practicals?|viva|cut-?off)\b/i;
 // The kinds of work a text speaks of, to tell the quiz on a day from the report on the same day.
 export const topics = text => new Set(String(text).toLowerCase().match(/quiz|\btest|exam|assess|assignment|presentation|project|report|proposal|tutorial|\blab|essay|viva|practical|survey|evaluation/g) ?? []);
 const TEST = /\b(quiz(zes)?|tests?|exams?|assessments?|presentations?|viva)\b/i;
+// A quiz, a presentation and a report on one day are three things to do. An assignment is often called an assessment.
+export const kindOf = text => /\b(quiz(zes)?|tests?|exam(ination)?s?|mid-?terms?|practicals?)\b/i.test(text) ? 'test' :
+  /\b(presentations?|viva)\b/i.test(text) ? 'talk' : 'work';
+// "Quiz 2" and "Quizzes 4 and 5" as { word, from, to }.
+const NUMBERED = new RegExp(`\\b(quiz|test|exam|lab|report|assignment|project|part|tutorial|topic)(?:zes|s)?\\s*#?(\\d+)(?:(?:\\s*(?:,|and|&|to|-|–)\\s*)+(\\d+)\\b(?!\\s*${MONTH}))*`, 'gi');
+const numbered = text => [...String(text).matchAll(NUMBERED)].map(([, word, from, to = from]) => ({ word: word.toLowerCase(), from: Number(from), to: Number(to) }));
+const meet = (a, b) => a.word === b.word && a.from <= b.to && b.from <= a.to;
+export const sameNumber = (a, b) => numbered(a).some(one => numbered(b).some(other => meet(one, other)));
+export const otherNumber = (a, b) => numbered(a).some(one => numbered(b).some(({ word }) => word === one.word) && !numbered(b).some(other => meet(one, other)));
 const BY = /\b(by|before|until|no later than|latest)\W*(\w+\W+)?$/i;
 const CANCEL = /\b(cancel+ed|cancellation|postponed|rescheduled|called off|brought forward)\b|\b(quiz|test|exam|assessment|deadline|presentation|submission)s?\b[^.]{0,60}\b(moved|shifted|changed|extended|will not (be|take))\b|\b(no|not (be )?(any|a)) (more )?(quiz|test|exam|assessment|submission)/i;
+export const saysChanged = text => CANCEL.test(text) || MOVED.test(text);
 // What a sentence needs to hold a date at all. Most do not, so this saves nearly all of the work.
 const HINT = new RegExp(`\\d[/.-]\\d|\\d.{0,8}(${MONTHS.join('|')})|(${MONTHS.join('|')})[a-z]*\\.?\\s+\\d`, 'i');
 const LONG = 160;
@@ -172,6 +182,7 @@ function alone(part, about) {
 export function deadlines(text, about, title = '') {
   const found = [];
   const test = TEST.test(title);
+  const named = test || WORK.test(title) || /\baction required\b/i.test(title);
   let before = '';
   for (const part of sentences(text)) {
     if (!HINT.test(part)) { before = part; continue; }
@@ -184,9 +195,10 @@ export function deadlines(text, about, title = '') {
       const lead = whole.slice(0, date.from);
       if (date.to <= skip) continue;
       const times = timesIn(whole);
-      if (!WORK.test(whole) && !BY.test(lead) && !times.includes('23:59') && !(test && times.length)) continue;
+      if (!WORK.test(whole) && !BY.test(lead) && !times.includes('23:59') && !(test && times.length) &&
+        !(named && /\b(dates?|when)\s*[:–-][^.]*$/i.test(lead))) continue;
       // "Moved to 12 October": that day itself is not in doubt.
-      found.push({ ...date, text: excerpt(whole, date.from),
+      found.push({ ...date, text: excerpt(whole, date.from), brief: excerpt(whole, date.from, 80),
         cancel: CANCEL.test(whole) && !dates.some(({ old }) => old) && !/\bto\W*(\w+\W+)?$/i.test(lead) });
     }
   }

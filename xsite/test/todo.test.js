@@ -46,8 +46,8 @@ test('a saved item is listed with what it needs and where it is from, and is no 
   assert.equal((await todo.save(quiz({ needs: [{ what: 'Bring', value: 'student card', quote: 'Bring your student card.' }] }))).id, 't1');
   await todo.save(report({ needs: [{ what: 'Length', value: '800 words', quote: 'at most 800 words' }] }));
   const text = await list();
-  assert.match(text, /- Wed, 7 Oct 2026: Quiz 1 \(INF9101 Maths, saved as t1, from announcement "Quiz 1"\)\n {2}needs: Bring: student card\n/);
-  assert.match(text, /- Sun, 11 Oct 2026, 23:59: Report 1 \(INF9101 Maths, saved as t2, from file "brief\.txt", page 2\)\n {2}needs: Length: 800 words\n/);
+  assert.match(text, /- Wed, 7 Oct 2026: Quiz 1 \(INF9101, saved as t1, from announcement "Quiz 1"\)\n {2}needs: Bring: student card\n/);
+  assert.match(text, /- Sun, 11 Oct 2026, 23:59: Report 1 \(INF9101, saved as t2, from file "brief\.txt", page 2\)\n {2}needs: Length: 800 words\n/);
   assert.doesNotMatch(text, /Dates found in text/);
 });
 
@@ -149,7 +149,7 @@ test('handing in one thing does not hide another that was linked to it', async (
   await todo.save(quiz({ link: 'Tutorial sheet 1' }));
   site.assignments[0].submitted = true;
   await write();
-  assert.match(await list(), /Quiz 1 \(INF9101 Maths, saved as t1.*\n.*\n? *xSiTe says "Tutorial sheet 1" was handed in/);
+  assert.match(await list(), /Quiz 1 \(INF9101, saved as t1.*\n.*\n? *xSiTe says "Tutorial sheet 1" was handed in/);
 });
 
 test('saving one thing does not hide another on the same day', async () => {
@@ -281,7 +281,7 @@ test('rule: whatever is saved and corrected, no item is ever lost and none is ti
   let made = 0;
   for (let round = 0; round < 80; round += 1) {
     const i = next(12);
-    const input = { module: 'INF9101', title: `Test ${next(14)}`, source: `N${i}`, quote: `Test ${i} is on ${i + 5} Oct 2026.`,
+    const input = { module: 'INF9101', title: `Thing ${next(14)}`, source: `N${i}`, quote: `Test ${i} is on ${i + 5} Oct 2026.`,
       ...(next(3) && { due: `2026-10-${String(i + 5 + (next(5) ? 0 : 1)).padStart(2, '0')}` }), ...(next(2) && { separate: true }),
       ...(made && next(2) && { id: `t${1 + next(made)}` }) };
     const done = await todo.save(input).catch(() => null);
@@ -291,4 +291,31 @@ test('rule: whatever is saved and corrected, no item is ever lost and none is ti
     assert.deepEqual(ticked, []);
   }
   assert.ok(made > 10);
+});
+
+test('a quote cannot cut a number in half, or give one of several days', async () => {
+  site.announcements = [news('A', 'The report is due 15 Oct 2026, 2359 hours.'), news('B', 'Quiz 1 is on 7 Oct and the report is due 9 Oct 2026.')];
+  await write();
+  const one = (source, title, quote, due) => ({ module: 'INF9101', source, title, quote, due });
+  await refused(one('A', 'Report', '5 Oct 2026, 2359 hours', '2026-10-05'), 'QUOTE_NOT_FOUND');
+  await refused(one('B', 'Quiz 1', 'Quiz 1 is on 7 Oct and the report is due 9 Oct 2026.', '2026-10-09'), 'DATE_NOT_IN_QUOTE', /several days/);
+  await todo.save(one('B', 'Quiz 1', 'Quiz 1 is on 7 Oct', '2026-10-07'));
+});
+
+test('a quote about quiz 3 is not a date for quiz 2', async () => {
+  site.announcements = [news('A', 'Quiz 3 is on 18 Nov 2026. Quizzes 4 and 5 are on 25 Nov 2026.')];
+  await write();
+  const one = (title, quote, due) => ({ module: 'INF9101', source: 'A', title, quote, due });
+  await refused(one('Quiz 2', 'Quiz 3 is on 18 Nov 2026.', '2026-11-18'), 'TITLE_NOT_IN_QUOTE');
+  await todo.save(one('Quiz 3', 'Quiz 3 is on 18 Nov 2026.', '2026-11-18'));
+  await todo.save(one('Quiz 5', 'Quizzes 4 and 5 are on 25 Nov 2026.', '2026-11-25'));
+});
+
+test('a test needs a quote that is about a test, and midnight says which night', async () => {
+  site.announcements = [news('A', 'Submit the form by 12am on 6 Oct 2026.')];
+  await write();
+  const one = title => ({ module: 'INF9101', source: 'A', title, quote: 'Submit the form by 12am on 6 Oct 2026.', due: '2026-10-06', time: '00:00' });
+  await refused(one('Final exam'), 'TITLE_NOT_IN_QUOTE');
+  await todo.save(one('Form'));
+  assert.match(await list(), /Tue, 6 Oct 2026, 00:00 \(the night of Mon, 5 Oct 2026\): Form/);
 });

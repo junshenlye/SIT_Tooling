@@ -3,13 +3,13 @@ import { readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { trimesters } from './catalog.js';
 import { SNAPSHOT_DIR, XsiteError } from './config.js';
-import { dayOf, deadlines, excerpt, showDay, startOf, topics } from './dates.js';
+import { dayOf, deadlines, excerpt, kindOf, sameNumber, saysChanged, showDay, startOf, timesIn, topics } from './dates.js';
 import { threads } from './forums.js';
 import { findModule } from './library.js';
 import { shortNames } from './search.js';
 import { holding, sourceName, sourcesOf } from './sources.js';
 import { line, readJson, when } from './text.js';
-import { daysOf, dueText, fold, linkedTo, listed, loadTodo, momentOf, quotedText } from './todo.js';
+import { daysOf, dueText, fold, keyOf, linkedTo, listed, loadTodo, momentOf, quotedText, timeOf } from './todo.js';
 
 const DAY = 86_400_000;
 
@@ -52,7 +52,7 @@ function joined(saved, items, place, sources, now) {
   const known = [at, quoted, ...saved.history.map(momentOf)].filter(Boolean);
   const ahead = known.filter(day => day >= now);
   return { own, days: [...own?.at ? daysOf(own.at) : [], ...[saved, ...saved.history].map(({ due }) => due).filter(Boolean)],
-    finished: Boolean(own?.finished && alike), entry: { ...place, key: saved.id, id: saved.id, saved: true, kind: own?.kind ?? 'saved', title: saved.title,
+    finished: Boolean(own?.finished && alike), entry: { ...place, key: keyOf(saved), id: saved.id, saved: true, kind: own?.kind ?? 'saved', title: saved.title,
       at: known.length ? Math.min(...ahead.length ? ahead : [at ?? Math.max(...known)]) : null, date: own?.at ? dueText(own.at) : saved.due ? quotedText(saved) : 'No date',
       source: saved.source, needs: saved.needs, notes,
       // The newest copy of the file it is from.
@@ -97,7 +97,7 @@ export async function agenda(root = SNAPSHOT_DIR, now = Date.now(), { module } =
       const { own, days, finished, entry } = joined(saved, items, place, sources, now);
       if (own) replaced.add(own);
       known.push({ days, entry, about: topics(`${saved.title} ${saved.quote}`) });
-      if (saved.done) result.ticked.push({ ...place, key: saved.id, title: saved.title, at: saved.done });
+      if (saved.done) result.ticked.push({ ...place, key: keyOf(saved), title: saved.title, at: saved.done });
       else if (!finished) (entry.at ? result.tasks : result.undated).push({ ...entry, why: '' });
     }
     const open = items.filter(item => !item.finished && !replaced.has(item) && !todo.ticked[item.key]);
@@ -132,26 +132,50 @@ export async function agenda(root = SNAPSHOT_DIR, now = Date.now(), { module } =
 function mentioned(sources, known, place, today, result) {
   const covered = new Map();
   for (const item of known) for (const day of item.days) covered.set(day, [...covered.get(day) ?? [], item]);
-  // A saved report does not cover the quiz of the same day, so saving something cannot hide something else.
-  const covers = ({ about }, text) => !about || topics(text).isSubsetOf(about);
+  // A report does not cover the quiz of the same day, and saving something cannot hide something else.
+  const covers = ({ about, entry }, text, kind) => {
+    if (about) return topics(text).isSubsetOf(about);
+    const own = entry.kind === 'quiz' ? 'test' : kindOf(entry.title);
+    return kind === 'work' || kind === own || (kind === 'talk' && !topics(text).isDisjointFrom(topics(entry.title)));
+  };
+  const note = (entry, words) => { if (!entry.notes.includes(words)) entry.notes.push(words); };
+  const left = new Map(); // Days that something was moved away from.
+  const moves = [];
   const days = new Map();
   for (const source of sources.filter(({ kind }) => kind !== 'assignment')) {
-    for (const date of deadlines(source.text, source.about, source.kind === 'announcement' ? source.title : '')) {
+    const title = source.kind === 'announcement' ? source.title : '';
+    for (const date of deadlines(source.text, source.about, title)) {
       if (date.lastYear) result.leftovers += 1;
       if (date.lastYear || (date.end ?? date.day) < today) continue;
-      const there = [date.day, date.end].flatMap(day => covered.get(day) ?? []).filter(item => covers(item, date.text)).map(({ entry }) => entry);
-      const mention = { ...place, ...date, kind: source.kind, posted: source.posted ?? 0, source: sourceName(source) };
+      const kind = kindOf(kindOf(date.text) === 'work' && !topics(date.text).size ? title : date.text);
+      const there = [date.day, date.end].flatMap(day => covered.get(day) ?? []).filter(item => covers(item, date.text, kind)).map(({ entry }) => entry);
+      const mention = { ...place, ...date, kind: source.kind, kindOf: kind, posted: source.posted ?? 0, source: sourceName(source), title: source.title };
+      const changed = `may have changed: "${date.text}" (${mention.source})`;
+      if (saysChanged(date.text) && !date.old) {
+        moves.push(mention);
+        for (const { entry, days: own } of known) if (!own.includes(date.day) && sameNumber(entry.title, date.text)) note(entry, changed);
+      }
+      const key = `${date.day} ${kind}`;
       if (there.length) {
-        const note = `may have changed: "${date.text}" (${mention.source})`;
-        if (date.cancel || date.old) for (const item of there) if (!item.notes.includes(note)) item.notes.push(note);
-      } else if (!date.old) days.set(date.day, [...days.get(date.day) ?? [], mention]);
+        if (date.cancel || date.old) for (const entry of there) note(entry, changed);
+        // xSiTe gives the end of a quiz, and a text when it starts.
+        const times = kind === 'test' ? timesIn(date.text) : [];
+        for (const entry of there) {
+          if (entry.kind === 'quiz' && entry.at && !entry.saved && !times.includes(timeOf(entry.at)) && times.some(time => time < timeOf(entry.at)) &&
+            !entry.notes.some(words => words.startsWith('another time'))) note(entry, `another time: "${date.text}" (${mention.source})`);
+        }
+      } else if (date.old) left.set(key, [...left.get(key) ?? [], { ...mention, cancel: true }]);
+      else days.set(key, [...days.get(key) ?? [], mention]);
     }
   }
-  for (const [day, all] of days) {
-    // One that cancels goes first, then the newest announcement, then the files.
-    all.sort((a, b) => b.cancel - a.cancel || (a.kind === 'file') - (b.kind === 'file') || b.posted - a.posted);
+  for (const [key, said] of days) {
+    const all = [...said.map(one => ({ ...one, cancel: one.cancel ||
+      moves.some(move => move.posted > one.posted && move.day !== one.day && sameNumber(move.text, one.text)) })), ...left.get(key) ?? []];
+    // One that cancels goes first, then announcements before files, one that says the time, and the newest.
+    const timed = one => timesIn(one.text).length > 0;
+    all.sort((a, b) => b.cancel - a.cancel || (a.kind === 'file') - (b.kind === 'file') || timed(b) - timed(a) || b.posted - a.posted);
     const mentions = all.filter((one, i) => all.findIndex(other => other.text === one.text && other.source === one.source) === i);
-    result.dates.push({ ...mentions[0], day, mentions });
+    result.dates.push({ ...mentions[0], mentions });
   }
 }
 
@@ -162,17 +186,27 @@ const span = ({ day, end }) => `${showDay(day)}${end ? ` to ${showDay(end)}` : '
 export const needsText = ({ needs }) => needs.map(({ what, value }) => `${what}: ${value}`).join('; ');
 const count = list => [...Map.groupBy(list, entry => entry.short)].map(([name, all]) => `${name}: ${all.length}`).join(', ');
 
+// The nearest dates, but not all from one text while others wait: a text with many dates must not hide the rest.
+function nearest(dates) {
+  const fair = dates.filter((date, i) => dates.slice(0, i).filter(other => other.folder === date.folder && other.source === date.source).length < FEW / 2);
+  const chosen = new Set([...fair, ...dates].slice(0, fair.length < FEW ? undefined : FEW));
+  return dates.filter(date => [...chosen].slice(0, FEW).includes(date));
+}
+
 // The same in groups, for Telegram. "This week" is today and the seven days after it.
 export async function outlook(root = SNAPSHOT_DIR, now = Date.now()) {
   const { taken, gaps, damaged, tasks: list, undated, dates, ticked } = await agenda(root, now);
-  const slim = task => ({ key: task.key, module: task.folder, label: task.short, title: task.title, ...(task.date && { date: task.date }),
+  const brief = date => date.replace(` ${dayOf(now).slice(0, 4)}`, ''); // The year only when it is another one.
+  const slim = task => ({ key: task.key, module: task.folder, label: task.short, title: task.title, ...(task.date && { date: brief(task.date) }),
     ...(task.needs?.length && { needs: needsText(task) }), ...(task.notes.length && { notes: task.notes }), ...(task.file && { file: task.file }) });
   const until = startOf(dayOf(now)) + 8 * DAY;
+  const soon = at => at < until - 5 * DAY && { soon: true }; // Today and the two days after it.
   const many = why => undated.filter(item => item.why === why).length;
   return { taken, days: taken ? Math.floor((now - taken) / DAY) : null, gaps, damaged: Boolean(damaged),
     late: list.filter(task => task.at < now && (task.saved || task.at >= now - 7 * DAY)).map(slim),
-    week: list.filter(task => task.at >= now && task.at < until).map(slim), later: list.filter(task => task.at >= until).map(slim),
+    week: list.filter(task => task.at >= now && task.at < until).map(task => ({ ...slim(task), ...soon(task.at) })), later: list.filter(task => task.at >= until).map(slim),
     undated: undated.filter(item => !item.why).map(slim), practice: many('practice'), marked: many('marked'), other: many('other'),
+    near: dates.filter(date => startOf(date.day) < until).map(date => ({ key: `${date.folder} ${date.day} ${date.kindOf}`, ...soon(startOf(date.day >= dayOf(now) ? date.day : date.end)), date: brief(span(date)), label: date.short, title: date.title, text: date.brief, doubt: doubts(date) })),
     unchecked: dates.length, ticked: ticked.slice(0, 20).map(({ key, title, short }) => ({ key, title, label: short })) };
 }
 
@@ -181,7 +215,7 @@ export async function tasks(root = SNAPSHOT_DIR, now = Date.now(), { module } = 
   const { taken, gaps, tasks: list, undated, dates, leftovers, damaged } = await agenda(root, now, { module });
   const kindOf = task => task.saved ? `saved as ${task.id}, from ${sourceName(task.source)}` : task.kind;
   const under = task => [...(task.needs?.length ? [`needs: ${needsText(task)}`] : []), ...task.notes].map(note => `\n  ${note}`).join('');
-  const row = task => `- ${task.date}: ${task.title} (${task.module}, ${kindOf(task)})${under(task)}`;
+  const row = task => `- ${task.date}: ${task.title} (${task.short}, ${kindOf(task)})${under(task)}`;
   const ahead = list.filter(task => task.at >= now);
   const far = module ? [] : ahead.filter(task => task.at >= now + 60 * DAY);
   // Saved items never drop out by themselves.
@@ -200,7 +234,7 @@ export async function tasks(root = SNAPSHOT_DIR, now = Date.now(), { module } = 
     ...(rest.length ? [`Not listed here: ${rest.join(', ')}.`] : [])]];
 
   const mention = date => `- ${span(date)}: "${date.text}" (${date.short}, ${date.source})${doubts(date) && ` [${doubts(date)}]`}`;
-  const found = module ? dates.flatMap(date => date.mentions).map(mention) : dates.slice(0, FEW).map(date => mention(date) +
+  const found = module ? dates.flatMap(date => date.mentions).map(mention) : nearest(dates).map(date => mention(date) +
     (date.mentions.length > 1 ? `, and ${date.mentions.length - 1} more mention${date.mentions.length > 2 ? 's' : ''}` : ''));
   const more = module ? 0 : dates.length - found.length;
   return [

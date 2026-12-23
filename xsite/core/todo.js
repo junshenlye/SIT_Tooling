@@ -4,7 +4,7 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { XsiteError } from './config.js';
-import { datesIn, dayOf, showDay, startOf, timesIn } from './dates.js';
+import { datesIn, dayOf, kindOf, otherNumber, showDay, startOf, timesIn } from './dates.js';
 import { findModule } from './library.js';
 import { holding, sourceName, sourcesOf, squash } from './sources.js';
 import { line, readJson, when, write } from './text.js';
@@ -16,12 +16,16 @@ const CORRECTIONS = 20;
 
 export const fold = value => line(value).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 // Due at midnight is due the night before, so both days count as that day.
-const timeOf = at => when(at).slice(-5);
+export const timeOf = at => when(at).slice(-5);
 export const daysOf = at => timeOf(at) === '00:00' ? [dayOf(at), dayOf(at - 1)] : [dayOf(at)];
-export const dueText = at => `${when(at)}${timeOf(at) === '00:00' ? ` (the night of ${showDay(dayOf(at - 1))})` : ''}`;
+const night = at => ` (the night of ${showDay(dayOf(at - 1))})`;
+export const dueText = at => `${when(at)}${timeOf(at) === '00:00' ? night(at) : ''}`;
 // A day without a time lasts until midnight.
 export const momentOf = ({ due, time }) => due ? time ? Date.parse(`${due}T${time}:00+08:00`) : startOf(due) + DAY - 60_000 : null;
-export const quotedText = ({ due, time }) => due ? `${showDay(due)}${time ? `, ${time}` : ''}` : 'no date';
+export const quotedText = ({ due, time }) => due ? `${showDay(due)}${time ? `, ${time}` : ''}${time === '00:00' ? night(startOf(due)) : ''}` : 'no date';
+
+// What a tick button holds. It changes with the item, so an old button cannot tick what the item became.
+export const keyOf = ({ id, title, due, time }) => [id, due, time, fold(title)].join(' ');
 
 // Everything xSiTe lists as work in one module, finished or not, each thing once.
 export function listed(folder, data) {
@@ -98,6 +102,9 @@ function dated({ due, time, quote }, about) {
       same.some(date => date.wrong) ? 'The weekday in the quote does not fit that day' : 'The quote does not say the year, and it is not certain';
     throw new XsiteError('DATE_NOT_IN_QUOTE', `${why}. Quote the sentence that says it, or save the item without \`due\` and tell the user.`);
   }
+  if (new Set(dates.filter(date => !date.old).map(({ day }) => day)).size > 1) {
+    throw new XsiteError('DATE_NOT_IN_QUOTE', 'The quote gives several days. Quote only the part about this one.');
+  }
   if (time && !timesIn(quote).includes(time)) {
     throw new XsiteError('TIME_NOT_IN_QUOTE', `The quote does not give the time ${time}. Quote the sentence that says it, or save the item without \`time\`.`);
   }
@@ -151,6 +158,8 @@ export function createTodo(root, now = Date.now, { most = MOST } = {}) {
         if (other) throw new XsiteError('VALUE_NOT_IN_QUOTE', `The quote "${quote}" does not say ${other}.`);
       }
       dated(wanted, source.about);
+      if (wanted.due && (otherNumber(wanted.title, wanted.quote) ||
+        (kindOf(wanted.title) === 'test' && kindOf(`${wanted.quote} ${source.title}`) !== 'test'))) throw new XsiteError('TITLE_NOT_IN_QUOTE', `The quote is not about "${wanted.title}". Quote the part that names it, with its day.`);
       if (wanted.due && wanted.due < dayOf(now())) throw new XsiteError('PAST_DATE', 'That day is over. Tell the user instead of saving it.');
 
       return change(todo => {
@@ -198,7 +207,8 @@ export function createTodo(root, now = Date.now, { most = MOST } = {}) {
 
     // For the owner only. `key` is the id of a saved item, or names one that xSiTe lists; `about` says what that is.
     tick: (key, on, about) => change(todo => {
-      const item = todo.items.find(entry => entry.id === key);
+      const item = todo.items.find(entry => entry.id === /^t\d+(?= |$)/.exec(key)?.[0]);
+      if (item && key !== item.id && key !== keyOf(item)) throw new XsiteError('CHANGED', 'That item was changed since. Send /todo to see it.');
       if (!item && !about && !todo.ticked[key]) throw new XsiteError('NO_SUCH_ITEM', 'That item is not in the list any more.');
       if (item && on) item.done = now();
       else if (item) delete item.done;

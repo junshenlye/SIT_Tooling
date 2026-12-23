@@ -359,7 +359,7 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
     // For the owner only.
     async tick({ key, on }) {
       if (typeof key !== 'string' || typeof on !== 'boolean') throw new XsiteError('INVALID_REQUEST', 'Give `key` and `on`.');
-      const all = on && !/^t\d+$/.test(key) ? await agenda(root, now()) : null;
+      const all = on && !/^t\d+( |$)/.test(key) ? await agenda(root, now()) : null;
       return todo.tick(key, on, all && [...all.tasks, ...all.undated].find(item => item.key === key));
     },
     async login() {

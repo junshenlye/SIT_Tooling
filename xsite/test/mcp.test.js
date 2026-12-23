@@ -66,7 +66,7 @@ test('saves a task only with a real quote', async () => {
   data.sections.announcements.items = [{ id: 1, title: 'Lab test', body: input.quote, posted: '2026-12-01T00:00:00Z' }];
   await writeFile(path, JSON.stringify(data));
   assert.match((await call('xsite_task_save', input)).text, /"state":"saved","id":"t1"/);
-  assert.match((await call('xsite_tasks', { module: 'networks' })).text, /Lab test \(Networks_1, saved as t1/);
+  assert.match((await call('xsite_tasks', { module: 'networks' })).text, /Lab test \(Networks, saved as t1/);
 });
 
 test('asks which module when several match', async () => {
