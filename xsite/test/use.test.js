@@ -209,3 +209,102 @@ test('part of a word is enough, but a short word or a number must match whole', 
   assert.match(await titles('tutor sets'), /Tutorial Topic 3 Sets/);
   assert.doesNotMatch(await titles('se'), /Sets/);
 });
+
+// Modules of two trimesters, one that runs all year and a toolkit, each with a "Week 5 Lab" in its own folder.
+async function years() {
+  await rm(root, { recursive: true });
+  const names = ['INF1001-Old-Topic-2025-26-T3_1', 'INF1102-Systems-2026-27-T1_2', 'INF1103-Programming-2026-27-T1_3',
+    'UDC1001-Digital-AY2026-2027_4', 'Study-Toolkit_5'];
+  for (const name of names) {
+    const items = [{ id: 1, title: 'Week 5 Lab', section: `Labs of ${name.split('-')[0]} / Part 2`, type: 'txt', modified: 'a' }];
+    await mkdir(join(root, name), { recursive: true });
+    await writeFile(join(root, name, 'data.json'), JSON.stringify({ name, taken: 1, sections: { content: { state: 'ok', items } } }));
+    await saveFiles(join(root, name, 'files'), items, async () => ({ status: 200, bytes: Buffer.from(name) }));
+  }
+  return createService({ root, xsite: {} });
+}
+const codes = ({ files }) => files.map(file => file.module.split('-')[0]).sort();
+const press = (bot, text) => {
+  const found = buttons().find(entry => entry.text.includes(text));
+  assert.ok(found, `${text} not in: ${buttons().map(entry => entry.text).join(' | ')}`);
+  return bot.tap(found.callback_data);
+};
+
+test('each answer says its module and folder, and its number is the number on its button', async () => {
+  const bot = start(await years());
+  await bot.type('week 5 lab');
+  const { text } = sent.at(-1);
+  assert.match(text, /📘 INF1102 Systems\n📁 Labs of INF1102 › Part 2\n\d\. Week 5 Lab/);
+  for (const entry of buttons().filter(({ text }) => /^\d/.test(text))) {
+    const [, number, code] = /^(\d)\. (\w+) · /.exec(entry.text);
+    assert.match(text, new RegExp(`📘 ${code}[^📘]*\\n${number}\\. `, 'u'));
+    await bot.tap(entry.callback_data);
+    const file = sent.at(-1);
+    assert.match(file.document.bytes.toString(), new RegExp(`^${code}`));
+    assert.match(file.caption, new RegExp(`${code}[^]*Labs of ${code} › Part 2`));
+    sent.pop();
+    while (!sent.at(-1).reply_markup) sent.pop();
+  }
+});
+
+test('one match says where it is from too', async () => {
+  await start().type('topic 3 tutorial answers');
+  assert.match(sent.at(-1).text, /📘 INF1103 Programming/);
+});
+
+test('the newest trimester comes first, and the rest is one tap away', async () => {
+  const busy = await years();
+  const found = await busy.find({ query: 'week 5 lab' });
+  assert.deepEqual([codes(found), found.elsewhere], [['INF1102', 'INF1103', 'UDC1001'], 2]);
+  const all = await busy.find({ query: 'week 5 lab', all: true });
+  assert.deepEqual([all.total, all.elsewhere], [5, 0]);
+  assert.ok(all.files.some(file => file.label === 'INF1001 Old Topic (2025/26 T3)'));
+  assert.deepEqual(codes(await busy.find({ query: 'old topic lab' })), ['INF1001']); // Only there, so it is shown.
+  const bot = start(busy);
+  await bot.type('week 5 lab');
+  await press(bot, 'Other modules (2)');
+  assert.match(sent.at(-1).text, /Study Toolkit/);
+});
+
+test('favourites go first until they are removed, and never hide a new trimester', async () => {
+  const busy = await years();
+  const bot = start(busy);
+  const search = async () => codes(await busy.find({ query: 'week 5 lab' }));
+  await bot.type('/files');
+  await press(bot, 'Choose favourites');
+  await press(bot, '🤍 INF1103');
+  assert.ok(buttons().some(({ text }) => text.startsWith('❤️ INF1103')));
+  assert.deepEqual(await search(), ['INF1103']);
+  await press(bot, 'Done');
+  assert.deepEqual(buttons().map(({ text }) => text).filter(text => /INF|UDC/.test(text)), ['❤️ INF1103 Programming']);
+  await busy.read({ module: 'INF1102', file: 'week 5 lab' }); // Another change to the same file keeps them.
+  assert.deepEqual(await search(), ['INF1103']);
+
+  await busy.favourite({ module: 'INF1103', on: false });
+  await busy.favourite({ module: 'INF1001' });
+  assert.deepEqual(await search(), ['INF1001', 'INF1102', 'INF1103', 'UDC1001']);
+  await bot.type('/files');
+  await press(bot, 'Choose favourites');
+  await press(bot, '❤️ INF1001');
+  assert.deepEqual(await search(), ['INF1102', 'INF1103', 'UDC1001']);
+});
+
+test('many answers: first the module, then pages that together hold every file once', async () => {
+  const busy = await years();
+  const folder = join(root, 'INF1102-Systems-2026-27-T1_2', 'files');
+  for (let i = 1; i <= 19; i += 1) await writeFile(join(folder, `Lab sheet ${i}.txt`), 'x');
+  const bot = start(busy);
+  await bot.type('lab');
+  assert.match(sent.at(-1).text, /22 files for "lab"\. Which module\?/);
+  await press(bot, 'INF1102');
+  const seen = [];
+  for (;;) {
+    seen.push(...buttons().map(({ text }) => text).filter(text => /^\d/.test(text)));
+    if (!buttons().some(({ text }) => text === 'More')) break;
+    await press(bot, 'More');
+  }
+  assert.deepEqual(seen.map(text => parseInt(text, 10)), Array.from({ length: 20 }, (_, i) => i + 1));
+  assert.equal(new Set(seen.map(text => text.replace(/^\d+/, ''))).size, 20);
+  await press(bot, 'Modules');
+  assert.match(sent.at(-1).text, /Which module/);
+});

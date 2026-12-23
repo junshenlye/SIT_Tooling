@@ -12,6 +12,7 @@ import { isCurrent } from '../core/modules.js';
 import { evict, evictedId, keepDays, used } from '../core/retention.js';
 import * as session from '../core/session.js';
 import { hints, search } from '../core/search.js';
+import { trimesters } from '../core/catalog.js';
 import { createShelf } from '../core/shelf.js';
 import { folderFor } from '../core/snapshot.js';
 
@@ -175,6 +176,24 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
   const moduleFolder = module => findModule(String(module ?? ''), root);
   const folders = async () => (await readdir(root, { withFileTypes: true }).catch(() => []))
     .filter(entry => entry.isDirectory()).map(entry => entry.name);
+  // Only modules with files count, so a trimester starts here when its first files are on xSiTe.
+  const termsOf = async all => {
+    const filled = [];
+    for (const folder of all) if ((await listFiles(`${root}/${folder}`)).length) filled.push(folder);
+    return trimesters(filled);
+  };
+  // The modules to look in first: the favourites. With none in the newest trimester, also everything of that trimester,
+  // so that favourites of a trimester that is over never hide the new one.
+  const focusOf = (terms, favourites) => {
+    const chosen = favourites.filter(folder => terms.has(folder));
+    const current = [...terms.keys()].filter(folder => terms.get(folder).current);
+    return new Set(chosen.some(folder => terms.get(folder).current) ? chosen : [...chosen, ...current]);
+  };
+  // An older module says from when it is.
+  const named = (folder, terms) => {
+    const { current, term } = terms.get(folder) ?? { current: true };
+    return `${label(folder)}${!current && term ? ` (${term})` : ''}`;
+  };
   const label = folder => folder.replace(/_\d+$/, '').replaceAll('-', ' ').replace(/ (AY)?\d{4}( \d{2,4})?( T\d)?$/, '').trim();
 
   return {
@@ -191,19 +210,26 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
       if (Array.isArray(told)) await markTold(told.map(String), root);
       return healthReport(root, now());
     },
-    // Files from every module that match a person's words, for buttons on Telegram.
-    async find({ query }) {
+    // Files that match a person's words, for buttons on Telegram, and which modules they are in. With `module`, only
+    // there. Otherwise the modules in focus go first, and `elsewhere` counts the rest, which `all` includes.
+    async find({ query, module, from = 0, all = false }) {
+      const terms = await termsOf(await folders());
+      const focus = focusOf(terms, (await shelf.load()).favourites);
       const found = [];
-      for (const folder of await folders()) {
-        for (const { name, shown, score, loose } of await findFiles(`${root}/${folder}`, query, label(folder))) {
-          if (name) found.push({ module: folder, file: name, title: shown.title, score, loose });
+      for (const folder of module ? [basename(await moduleFolder(module))] : terms.keys()) {
+        const name = named(folder, terms);
+        for (const file of await findFiles(`${root}/${folder}`, query, label(folder))) {
+          if (file.name) found.push({ module: folder, label: name, folder: file.section, file: file.name, title: file.shown.title, score: file.score, loose: file.loose });
         }
       }
       const exact = found.filter(entry => !entry.loose);
-      const best = (exact.length ? exact : found).sort((a, b) => b.score - a.score);
-      const many = new Set(best.map(entry => entry.module)).size > 1;
-      return { loose: !exact.length, total: best.length, files: best.slice(0, 8).map(({ module, file, title }) =>
-        ({ module, file, title: many ? `${/^[A-Z]{3}(\d{4})/.exec(module)?.[1] ?? label(module).split(' ').slice(0, 2).join(' ')} · ${title}` : title })) };
+      const fitting = exact.length ? exact : found;
+      const near = fitting.filter(entry => focus.has(entry.module));
+      const best = (module || all || !near.length ? fitting : near).sort((a, b) => b.score - a.score);
+      const modules = new Map();
+      for (const entry of best) modules.set(entry.module, { module: entry.module, label: entry.label, count: (modules.get(entry.module)?.count ?? 0) + 1 });
+      return { loose: !exact.length, total: best.length, elsewhere: module ? 0 : fitting.length - best.length,
+        modules: [...modules.values()], files: best.slice(from, from + 8).map(({ score, loose, ...entry }) => entry) };
     },
     files: async ({ module }) => listFiles(await moduleFolder(module)),
     async read({ module, file, offset = 0, pages, outline: short }) {
@@ -227,17 +253,25 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
     async shelf() {
       const all = await folders();
       const listed = new Map(await Promise.all(all.map(async folder =>
-        [folder, new Map((await fileTitles(`${root}/${folder}`)).filter(file => file.name).map(file => [file.name, file.shown.title]))])));
-      const { saved, recent } = await shelf.load();
+        [folder, new Map((await fileTitles(`${root}/${folder}`)).filter(file => file.name).map(file => [file.name, file]))])));
+      const terms = trimesters(all.filter(folder => listed.get(folder).size));
+      const { saved, recent, favourites } = await shelf.load();
+      const focus = focusOf(terms, favourites);
+      const liked = folder => favourites.includes(folder);
       const show = entries => entries.filter(entry => listed.get(entry.folder)?.has(entry.name))
-        .map(entry => ({ module: entry.folder, file: entry.name, title: listed.get(entry.folder).get(entry.name) }));
+        .map(entry => ({ module: entry.folder, file: entry.name, label: named(entry.folder, terms),
+          folder: listed.get(entry.folder).get(entry.name).section, title: listed.get(entry.folder).get(entry.name).shown.title }));
       return { saved: show(saved), recent: show(recent),
-        modules: all.filter(folder => listed.get(folder).size).sort()
-          .map(folder => ({ module: folder, label: label(folder), count: listed.get(folder).size })) };
+        modules: [...terms].sort(([a, one], [b, two]) => liked(b) - liked(a) || two.current - one.current || two.order - one.order || (a < b ? -1 : 1))
+          .map(([folder]) => ({ module: folder, label: named(folder, terms), favourite: liked(folder), focus: focus.has(folder), count: listed.get(folder).size })) };
+    },
+    async favourite({ module, on = true }) {
+      await shelf.favourite(await moduleFolder(module), Boolean(on));
+      return { state: on ? 'added' : 'removed' };
     },
     async catalog({ module }) {
       const files = (await fileTitles(await moduleFolder(module))).filter(file => file.name);
-      return files.map(({ name, shown }) => ({ file: name, ...shown }))
+      return files.map(({ name, section, shown }) => ({ file: name, folder: section, ...shown }))
         .sort((a, b) => a.title.localeCompare(b.title, 'en', { numeric: true }));
     },
     // Keeps a file under Saved, fetching it first if it was cleared, or takes it off again.

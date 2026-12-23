@@ -17,7 +17,7 @@ test('commands go to the bot that owns them', () => {
 });
 
 test('buttons go back to the bot that drew them', () => {
-  for (const d of ['refresh', 'signin', 'files', 'list|saved', 'mod|1', 'cat|3', 'get|2', 'down|1']) {
+  for (const d of ['refresh', 'signin', 'files', 'list|saved', 'mod|1', 'cat|3', 'get|2', 'down|1', 'pick|1', 'older', 'hearts', 'heart|1']) {
     assert.equal(route(tap(d)), 'xsite', d);
   }
   for (const d of ['menu', 'my', 'm|room', 'g|sports', 'd|2026-12-20', 'b|x|y|z', 'z|1', 'x']) {

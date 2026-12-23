@@ -27,3 +27,22 @@ export function describe(name) {
   const title = words.replace(/^[A-Z]{2,4} ?\d{4}[A-Z]?\s+/, '') || name;
   return { category: found?.[0] ?? 'Other', title: end ? `${title} · ${end.slice(1).toUpperCase()}` : title };
 }
+
+// The trimester in a module's folder name, such as "2026-27-T1" or "AY2026-T1". Guides and toolkits have none.
+function termOf(folder) {
+  const [, year, term] = /(?:^|-)(?:AY)?(20\d\d)(?:-\d{2,4})?(?:-T(\d))?(?=[-_])/.exec(folder) ?? [];
+  return { year: Number(year) || 0, term: Number(term) || 0 };
+}
+
+// For each folder: its trimester in words, and whether it belongs to the newest one. A module that runs all year, with
+// a module code but no trimester, belongs to every trimester of its year. When nothing has a trimester, all are current.
+export function trimesters(folders) {
+  const order = ({ year, term }) => term ? year * 10 + term : 0;
+  const newest = folders.map(termOf).reduce((a, b) => order(b) > order(a) ? b : a, { year: 0, term: 0 });
+  return new Map(folders.map(folder => {
+    const found = termOf(folder);
+    const allYear = !found.term && /^[A-Z]{2,4}\d{4}/.test(folder) && found.year === newest.year;
+    return [folder, { order: order(found), current: !newest.term || allYear || order(found) === order(newest),
+      term: found.term ? `${found.year}/${String(found.year + 1).slice(-2)} T${found.term}` : '' }];
+  }));
+}

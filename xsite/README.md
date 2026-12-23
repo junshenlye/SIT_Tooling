@@ -31,7 +31,11 @@ its own.
      └─ Other
 ```
 
-Or type what you want, such as `week 5 lab` or `1103 project brief`, and tap the file.
+Or type what you want, such as `week 5 lab` or `1103 project brief`, and tap the file. Each answer says which module and
+folder it is in, and many answers are split by module first.
+
+It looks in the newest trimester first. To narrow it further, pick favourites under `/files` > Choose favourites: a tap on
+the heart adds or removes a module. Everything else stays under Other modules.
 
 Every morning it reads xSiTe by itself, saves new files and checks itself. It messages you only if it needs a sign-in,
 the reading failed or something newly stopped working, and on Mondays to say that it works.
