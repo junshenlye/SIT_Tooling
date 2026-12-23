@@ -11,14 +11,16 @@ const XSITE_COMMANDS = new Set(['files', 'xsite', 'clear']);
 const RBS_COMMANDS = new Set(['book', 'room', 'badminton', 'pool', 'tennis', 'sports', 'booking', 'bookings']);
 // Every other button belongs to the booking bot.
 const XSITE_BUTTONS = new Set(['refresh', 'signin', 'files', 'list', 'mod', 'cat', 'get', 'down', 'pick', 'older', 'hearts', 'heart']);
+for (const button of ['addto', 'unadd']) XSITE_BUTTONS.add(button);
 
 export const HELP = ['Booking', ...COMMANDS.slice(0, 7).map(c => `/${c.command}  ${c.description}`), '', 'xSiTe',
   ...COMMANDS.slice(7).map(c => `/${c.command}  ${c.description.replace('xSiTe: ', '')}`),
-  '', 'Or type what you want, like: week 5 lab'].join('\n');
+  '', 'Or type what you want, like: week 5 lab', 'Or send a lecture transcript (.vtt) with a caption, like: 1103 week 5 lecture'].join('\n');
 
 export function route(update) {
   const press = update.callback_query;
   if (press) return XSITE_BUTTONS.has(String(press.data).split('|')[0]) ? 'xsite' : 'rbs';
+  if (update.message?.document) return 'xsite'; // A lecture transcript, whatever its caption says.
   const text = update.message?.text?.trim() ?? '';
   // A sign-in code. Only the xSiTe bot ever asks for one.
   if (/^[\d\s]{4,14}$/.test(text)) return 'xsite';

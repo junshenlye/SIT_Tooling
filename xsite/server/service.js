@@ -1,6 +1,7 @@
 // Everything the tool can do, in one place. The MCP and Telegram layers only call these.
 import { readdir, readFile, stat } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { basename, extname, join } from 'node:path';
+import { addFile, checked, dropFile, sortOut, typeOf } from '../core/added.js';
 import { activity, tasks } from '../core/agenda.js';
 import { SNAPSHOT_DIR, XsiteError } from '../core/config.js';
 import { filePath, listFiles, outline, readText } from '../core/files.js';
@@ -365,6 +366,27 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
       const current = signing;
       current.answer(String(code ?? ''));
       return current.done;
+    },
+    // A transcript that the owner sent. The caption says the module and what it is; without a clear module it asks.
+    async addfile({ name, caption, data, module }) {
+      const bytes = checked(name, data);
+      const terms = trimesters((await folders()).sort());
+      const modules = [...terms].sort(([, a], [, b]) => b.current - a.current || b.order - a.order)
+        .map(([folder, { current }]) => ({ module: folder, label: named(folder, terms), current }));
+      if (module !== undefined && !terms.has(module)) throw new XsiteError('NO_SUCH_MODULE', 'That module is not here.');
+      const own = basename(String(name), extname(name));
+      const found = sortOut(caption || own, modules, module);
+      if (!found.module || (!caption && !module)) {
+        const likely = caption && found.likely.length ? found.likely : modules;
+        return { state: 'ask', modules: likely.slice(0, 50).map(({ current, ...entry }) => entry) };
+      }
+      const title = found.title || sortOut(own, modules, found.module).title;
+      const done = await addFile(join(root, found.module), { title, type: typeOf(name), bytes, now: now() });
+      return { ...done, module: found.module, label: named(found.module, terms) };
+    },
+    async dropfile({ module, file }) {
+      if (!(await folders()).includes(module)) throw new XsiteError('NO_SUCH_MODULE', 'That module is not here.');
+      return dropFile(join(root, module), file);
     },
     // A message for the owner from the automatic sign-in, if one is waiting.
     notice: async ({ seen }) => (await auto?.notice(seen)) ?? null,

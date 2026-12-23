@@ -6,9 +6,9 @@ import { listFiles } from './files.js';
 import { line, readJson } from './text.js';
 import { isTranscript } from './transcript.js';
 
-const SAME = { w: 'week', wk: 'week', lec: 'lecture', lect: 'lecture', tut: 'tutorial', slide: 'slides', note: 'notes',
+export const SAME = { __proto__: null, w: 'week', wk: 'week', lec: 'lecture', lect: 'lecture', tut: 'tutorial', slide: 'slides', note: 'notes',
   one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10' };
-const FILLER = new Set(['the', 'a', 'an', 'for', 'of', 'my', 'me', 'pls', 'please', 'get', 'grab', 'send', 'give', 'show',
+export const FILLER = new Set(['the', 'a', 'an', 'for', 'of', 'my', 'me', 'pls', 'please', 'get', 'grab', 'send', 'give', 'show',
   'find', 'need', 'want', 'i', 'to', 'from', 'on', 'in', 'and', 'where', 'what', 'which', 'is', 'are', 'was', 'can', 'could',
   'you', 'have', 'has', 'there', 'any', 'some', 'got', 'file', 'files', 'document', 'documents', 'stuff', 'thing', 'things']);
 // What people call a file of each kind, whatever its name says.
@@ -118,7 +118,7 @@ function slips(a, b, most) {
 
 // The same search with typing mistakes put right and unknown words left out, or null when that changes nothing or
 // does not leave most of what was asked. Numbers are never touched: week 6 is not a mistake for week 5.
-const UNITS = ['week', 'lab', 'topic', 'tutorial', 'lecture', 'quiz', 'part', 'chapter', 'unit', 'lesson'];
+export const UNITS = ['week', 'lab', 'topic', 'tutorial', 'lecture', 'quiz', 'part', 'chapter', 'unit', 'lesson'];
 export function repair(words, known) {
   const asked = parts(words).filter(word => !FILLER.has(word));
   const all = [...known.keys()];
