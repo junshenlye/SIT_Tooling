@@ -100,7 +100,7 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     async xsite(chat) {
       // Checking opens a browser and loads xSiTe, which takes a while, so say something first.
       const waiting = (await telegram('sendMessage', { chat_id: chat, text: 'Checking xSiTe…' }))?.message_id;
-      const { state, last, message, error, health } = await xsite.status({}).catch(async error => {
+      const { state, last, message, error, health, auto } = await xsite.status({}).catch(async error => {
         if (waiting) await telegram('deleteMessage', { chat_id: chat, message_id: waiting }).catch(() => {});
         throw error;
       });
@@ -110,8 +110,8 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
       const taken = health?.split('\n').find(text => text.startsWith('Last full reading'));
       const read = out ? `${taken ? `\n${taken}` : ''}\nYour saved files still work: /files` : health ? `\n\n${health}` : !last ? '' :
         last.state === 'done' ? `\nLast read: ${when(last.at)}` : `\n${refreshWords(last)}`;
-      await menu(chat, waiting, `xSiTe: ${PLAIN[error] ?? words + (message ? `\n${message}` : '')}${read}`,
-        state === 'busy' ? [] : [[out ? button('Sign in', 'signin') : button('Refresh', 'refresh')]]);
+      await menu(chat, waiting, `xSiTe: ${auto ? 'Signed out for now. It signs in by itself when there is something to read.' : PLAIN[error] ?? words + (message ? `\n${message}` : '')}${read}`,
+        state === 'busy' ? [] : [[out && !auto ? button('Sign in', 'signin') : button('Refresh', 'refresh')]]);
     },
     async files(chat, _, message) {
       const { saved, recent, modules } = await xsite.shelf({});

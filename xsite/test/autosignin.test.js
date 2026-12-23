@@ -72,13 +72,16 @@ test('an expired session is signed in again and the operation goes on', async ()
   assert.equal(await service.notice({}), null);
 });
 
-test('refresh and status sign in too', async () => {
+test('a refresh signs in, and a status check only looks', async () => {
   const first = setup();
   assert.equal((await first.service.refresh()).state, 'done');
   assert.deepEqual(first.sit.ran, ['snapshot', 'forums', 'download']);
   const second = setup();
-  assert.equal((await second.service.status()).state, 'active');
-  assert.equal(second.sit.attempts, 1);
+  const { state, auto } = await second.service.status();
+  assert.deepEqual([state, auto, second.sit.attempts], ['expired', true, 0]);
+  await second.service.tasks().catch(() => {});
+  await second.service.health();
+  assert.equal(second.sit.attempts, 0); // Reading what is saved does not either.
 });
 
 test('no saved session, for example after logout, is left alone', async () => {

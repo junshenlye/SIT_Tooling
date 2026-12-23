@@ -43,13 +43,9 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
   async function status() {
     const found = await xsite.check();
     if (found.state !== 'expired' || !await auto?.enabled()) return found;
-    try {
-      await auto.signIn(found.signedInAt);
-    } catch (error) {
-      if (!(error instanceof XsiteError)) throw error;
-      return { ...found, error: error.code, message: error.message };
-    }
-    return xsite.check();
+    // Only looking: a sign-in could end the owner's own session, so it waits until there is something to read.
+    const stuck = await auto.stuck(found.signedInAt);
+    return stuck ? { ...found, error: stuck.code, message: stuck.message } : { ...found, auto: true };
   }
 
   // Only in modules that xSiTe still serves: a closed module's files could not be fetched again.

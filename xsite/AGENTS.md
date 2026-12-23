@@ -11,7 +11,8 @@ are thin. Forum posts name classmates, and `snapshot/` is personal data: read it
   keep it. Do not store the authenticator secret.
 - The only automatic sign-in is `core/autosignin.js`, off by default: one password attempt for an expired session,
   never a code, and anything that needs the user waits for them. A model can trigger it, so do not loosen its limits
-  or add other automatic retries.
+  or add other automatic retries. It runs only for a task that must read xSiTe, never for a status check or on a timer:
+  the owner may be signed in elsewhere.
 - Downloaded files are a cache (`core/retention.js`). Never clear a file that is under Saved (`core/shelf.js`), and
   clear nothing if the list of saved files cannot be read.
 - Never open an interactive lesson (`ContentService`) or a content page: xSiTe records it as viewed, which is a write.

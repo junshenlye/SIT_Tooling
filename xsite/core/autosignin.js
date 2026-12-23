@@ -90,6 +90,17 @@ export function createAutoSignIn({ login = signIn, file = AUTO_FILE, envFile = E
       }
     },
 
+    // Why the last attempt for this session ended without a sign-in and needs the owner, or null. Attempts nothing.
+    async stuck(expired = null) {
+      try {
+        const last = await load();
+        return last && last.session === expired && !['signed_in', 'unavailable'].includes(last.outcome) ?
+          (failures[last.outcome] ?? failures.person)() : null;
+      } catch (error) {
+        return error;
+      }
+    },
+
     // Resolves once signed in again; otherwise throws what the caller should be told.
     // `expired` is when the expired session was signed in, which is what tells one session from the next.
     signIn(expired = null) {

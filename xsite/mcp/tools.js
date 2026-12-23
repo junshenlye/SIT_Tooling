@@ -66,7 +66,8 @@ export function createMcpServer(api) {
     'and every problem found by the checkup after it.', {}, local, () => api.health({}));
   register('xsite_download', "Saves one module's new documents, slides and code files now (no video). A refresh " +
     'already does this for every module.', { module }, saves, input => api.download(input));
-  register('xsite_status', 'Whether the saved xSiTe session works, and how the last refresh went. If sign-in is ' +
+  register('xsite_status', 'Whether the saved xSiTe session works, and how the last refresh went. It never signs in: ' +
+    '"auto" means that the next task that needs xSiTe will. Not needed before other tools. If sign-in is ' +
     'needed, ask the user to send /xsite to their xSiTe bot; if it is waiting for a code, ask them to finish on ' +
     'Telegram. Never ask for a password or code.',
     {}, reads, () => api.status({}));

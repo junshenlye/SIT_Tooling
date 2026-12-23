@@ -67,7 +67,9 @@ not know, `login --show` opens a browser window where you finish it yourself.
 Off by default, and only for the server (`npm run server`, or `core` in [`deploy/`](../deploy/README.md)). To turn it on,
 put `XSITE_AUTO_SIGNIN=1` in the file that holds your password: `.env`, or `deploy/secrets/sit.env` for the service.
 
-When a refresh, a download, a forum reading or a status check finds that the saved session has expired:
+It signs in only when a task needs xSiTe: the daily reading, or a refresh, a download, a missing file or a forum reading
+that you or Claude asked for. Nothing watches the session or keeps it alive, checking the status only looks, and search
+and reading use what is already saved. When such a task finds that the saved session has expired:
 
 - The server tries your username and password once. If that is enough, the operation carries on.
 - If SIT wants a code, the server stops there and your bot sends you one message with a **Sign in** button. Tap it
