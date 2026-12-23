@@ -154,7 +154,8 @@ Then ask in plain words: *"What did I miss on the forums?"*, *"Get the INF1001 l
 | --- | --- | :---: |
 | `xsite_search` | Find words in everything already read; names the page, slide or post | no |
 | `xsite_exam_hints` | Sentences about what is tested, the format, marks and hints, with sources | no |
-| `xsite_overview`, `xsite_tasks` | Read the last snapshot | no |
+| `xsite_overview` | Reads the last snapshot | no |
+| `xsite_tasks` | What there is to do, see [What there is to do](#what-there-is-to-do) | no |
 | `xsite_module` | One module in brief, or one of its lists in full with `part` | no |
 | `xsite_health` | The last checkup: what works, and what does not | no |
 | `xsite_read_file` | The text of a file, some `pages`, or an `outline` of them | only if the file is not here |
@@ -173,6 +174,18 @@ It cannot sign in, and never sees your password or code: when the session expire
 yourself, or see [Signing in again by itself](#signing-in-again-by-itself). The command above runs it on your computer;
 to use it from the Claude app on a phone, run it as a service with [`deploy/`](../deploy/README.md). What the model reads,
 including your marks, is sent to that model.
+
+## What there is to do
+
+xSiTe gives a due date to only part of the work. `xsite_tasks` lists three kinds, all from the last reading:
+
+- what xSiTe lists with a due date
+- what it lists without one: practice quizzes and work that has a mark are only counted
+- **dates found in text, not checked**: sentences in announcements and files with a day ahead and a word such as "quiz" or
+  "due", on a day where xSiTe lists nothing for that module. A year that is not written and not certain is called assumed.
+
+If a text says that a listed day was moved or cancelled, that is shown with it. The dates are picked by wording, so some are
+missed. Email, lectures and forum posts are not included.
 
 ## What xSiTe hands over
 

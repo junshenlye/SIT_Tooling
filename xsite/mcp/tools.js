@@ -26,8 +26,10 @@ export function createMcpServer(api) {
     });
   }
 
-  register('xsite_tasks', 'Unfinished assignments, quizzes and due items across every module. Start here for ' +
-    '"what do I have to do". Reads the last snapshot.' + UNTRUSTED, {}, local, () => api.tasks({}));
+  register('xsite_tasks', 'Everything to do across every module: what xSiTe lists with a date, what it lists without ' +
+    'one, and dates that only an announcement or a file mentions, which nobody checked. Start here for "what do I have ' +
+    'to do". `module` gives the full list of one module. Reads the last snapshot.' + UNTRUSTED,
+    { module: module.optional() }, local, input => api.tasks(input));
   register('xsite_overview', 'Deadlines, changes, unread counts and the module list from the last snapshot.' +
     UNTRUSTED, {}, local, () => api.overview({}));
   register('xsite_search', 'Finds words in every announcement, assignment, content title, downloaded file and forum ' +

@@ -3,7 +3,7 @@ import { readFile, rename, writeFile } from 'node:fs/promises';
 
 export const when = date => date ? new Date(date).toLocaleString('en-SG', {
   timeZone: 'Asia/Singapore', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
-  hour: '2-digit', minute: '2-digit', hour12: false,
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 }) : 'no date';
 
 export const line = value => String(value ?? '').replace(/\s+/g, ' ').trim();

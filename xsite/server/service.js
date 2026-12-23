@@ -242,7 +242,7 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
   return {
     // Reading what is already on disk.
     overview: () => dated(readOverview(root)),
-    tasks: () => dated(tasks(root, now())),
+    tasks: ({ module } = {}) => dated(tasks(root, now(), { ...(module && { module: String(module) }) })),
     activity: () => dated(activity(root, now())),
     module: ({ module, part, offset = 0 }) =>
       dated(readBrief(String(module ?? ''), part, Math.max(0, Number(offset) || 0), root)),

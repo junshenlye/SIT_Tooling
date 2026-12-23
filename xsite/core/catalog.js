@@ -29,7 +29,7 @@ export function describe(name) {
 }
 
 // The trimester in a module's folder name, such as "2026-27-T1" or "AY2026-T1". Guides and toolkits have none.
-function termOf(folder) {
+export function termOf(folder) {
   const [, year, term] = /(?:^|-)(?:AY)?(20\d\d)(?:-\d{2,4})?(?:-T(\d))?(?=[-_])/.exec(folder) ?? [];
   return { year: Number(year) || 0, term: Number(term) || 0 };
 }
