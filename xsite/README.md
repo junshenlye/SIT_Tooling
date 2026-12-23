@@ -51,6 +51,10 @@ Each refresh ends with a checkup, shown in `/xsite` and by the tool `xsite_healt
   because xSiTe can change without giving an error. What suddenly disappears is kept for a week before it is believed
 - every file was saved and its text could be taken out
 - words taken from each module's files are found again by search
+- finding files still works: it is tried with searches made from every file that is there, so the test grows with your
+  modules, and with your own searches. Tapping an answer makes that search a test. If fewer work than before, or one of
+  yours stops working, it says so. Your searches stay in `snapshot/.searches.json`, and the last ones that found nothing
+  are shown in `/xsite`
 
 A new problem is sent to Telegram once, whoever asked for the refresh, and stays in `/xsite` until it is solved. Answers made from a reading older than
 36 hours start with a note that says so. **No Monday message means that the server itself is down.**

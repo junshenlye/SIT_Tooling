@@ -34,7 +34,7 @@ function listing(files, start = 0) {
     const newModule = file.label && file.label !== before?.label;
     const newFolder = file.folder && (newModule || file.folder !== before?.folder);
     return [...(newModule ? [`${i ? '\n' : ''}📘 ${file.label}`] : []), ...(newFolder ? [`📁 ${place(file.folder)}`] : []),
-      `${start + i + 1}. ${short(file.title, 80)}`];
+      `${start + i + 1}. ${short(file.title, 80)}`, ...(file.byName ? [`    (file name: ${short(file.file, 60)})`] : [])];
   });
   return { sorted, text: lines.join('\n') };
 }
@@ -80,17 +80,24 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     await telegram('editMessageText', { chat_id: chat, message_id: message, text,
       reply_markup: { inline_keyboard: rows } }).catch(() => say(chat, text, rows));
   }
-  const fileButton = (entry, number) => {
+  const fileButton = (entry, number, words) => {
     const code = entry.label && codeOf(entry.module);
     const where = [entry.label, place(entry.folder)].filter(Boolean).join('\n📁 ');
     return [button(short(`${number ? `${number}. ` : ''}${code ? `${code} · ` : ''}${entry.title}`),
-      `get|${keep({ module: entry.module, file: entry.file, where })}`)];
+      `get|${keep({ module: entry.module, file: entry.file, where, words })}`)];
   };
 
   const moduleButton = entry => [button(short(`${entry.favourite ? '❤️ ' : ''}${entry.label}`), `mod|${keep(entry)}`)];
 
   async function results(chat, { words, module, from, all }, message) {
     const found = await xsite.find({ query: words, from, ...(module && { module }), ...(all && { all }) });
+    if (found.missing) {
+      const { unit, number, has, label, module: only, words: rest } = found.missing;
+      const choices = has.map(at => button(`${unit} ${at}`,
+        `pick|${keep({ words: rest.replace(new RegExp(`\\b${unit}\\b`), `${unit} ${at}`), module: only, from: 0 })}`));
+      return menu(chat, message, `📘 ${label}\n\nNo file for ${unit} ${number} on xSiTe. It has these:`,
+        Array.from({ length: Math.ceil(choices.length / 3) }, (_, i) => choices.slice(i * 3, i * 3 + 3)));
+    }
     if (!found.total) {
       return say(chat, /^(hi|hello|hey|help|thanks|thank you|ok|start)\b/i.test(words) ? HELP :
         `No file matches "${short(words)}". I only find files: ask Claude questions.\n\n${HELP}`);
@@ -108,7 +115,7 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
       ...(from ? [go('Previous', { from: Math.max(0, from - 8) })] : []), ...(next < found.total ? [go('More', { from: next })] : [])];
     const range = found.total > found.files.length ? ` (${from + 1} to ${next} of ${found.total})` : '';
     await menu(chat, message, `${close ?? 'Tap one to get it'}${range}:\n\n${text}`,
-      [...sorted.map((entry, i) => fileButton(entry, from + i + 1)), ...(turns.length ? [turns] : []), ...rest]);
+      [...sorted.map((entry, i) => fileButton(entry, from + i + 1, words)), ...(turns.length ? [turns] : []), ...rest]);
   }
 
   const signedIn = chat => say(chat, 'Signed in to xSiTe.', [[button('Refresh now', 'refresh')]]);
@@ -266,7 +273,8 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     async get(chat, key) {
       const wanted = buttons.get(key);
       if (!wanted) return say(chat, OLD);
-      const { name, data } = await xsite.file({ module: wanted.module, file: wanted.file });
+      const { name, data } = await xsite.file({ module: wanted.module, file: wanted.file,
+        ...(wanted.words && { words: wanted.words }) });
       await telegram('sendDocument', { chat_id: chat, document: { name, bytes: Buffer.from(data, 'base64') },
         ...(wanted.where && { caption: `📘 ${wanted.where}` }) });
     },

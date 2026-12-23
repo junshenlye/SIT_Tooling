@@ -21,6 +21,37 @@ const phrases = words => words.flatMap((word, i) => digits(word) ? (i && !digits
   digits(words[i + 1]) ? [] : [word]);
 const has = (all, word) => all.some(part => /\d/.test(word) || word.length < 3 ? part === word : part.startsWith(word));
 
+// "ControlStructures" is found by "control structures" as well as "controlstructures".
+const written = text => {
+  const apart = String(text ?? '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2');
+  return apart === text ? parts(text) : [...parts(text), ...parts(apart)];
+};
+// "week 6" as ['week', '6']. A longer number is a module code.
+const counted = words => words.flatMap((word, i) => !digits(word) && /^\d{1,2}$/.test(words[i + 1] ?? '') ? [[word, words[i + 1]]] : []);
+// The numbers that a name gives to a unit: 1 and 2 in "Weeks 1 and 2".
+const numbersOf = (list, unit) => list.flatMap((word, i) => {
+  if (digits(word) || !word.startsWith(unit)) return [];
+  const found = [];
+  for (let at = i + 1; digits(list[at]) || ['and', 'to'].includes(list[at]); at += 1) if (digits(list[at])) found.push(Number(list[at]));
+  return found;
+});
+// A name that says week 8 is not a file for week 6, whatever other numbers are in it. "Weeks 1 - 6" is one for week 4.
+const contradicts = (names, pairs) => pairs.some(([unit, number]) => names.some(list => {
+  const said = numbersOf(list, unit);
+  return said.length > 0 && !said.includes(Number(number)) &&
+    !(said.length > 1 && Math.min(...said) < number && number < Math.max(...said));
+}));
+
+// When nothing was found for "1103 week 6": what was counted, and the same words without the number.
+export function countedIn(words) {
+  const [pair] = counted(parts(words).filter(word => !FILLER.has(word)));
+  if (!pair) return null;
+  const all = parts(words).filter(word => !FILLER.has(word));
+  const at = all.findIndex((word, i) => word === pair[0] && all[i + 1] === pair[1]);
+  return { unit: pair[0], number: Number(pair[1]), without: all.toSpliced(at + 1, 1).join(' ') };
+}
+export const numbersIn = (title, unit) => numbersOf(parts(title), unit);
+
 // Every file of a module, by the title xSiTe gives it. Lecturers' file names can say something else: a file named
 // "Topic 6 Answers.pdf" may be titled "Topic 3 Answers". `name` is null for a file that is not saved here.
 export async function fileTitles(folder) {
@@ -45,19 +76,35 @@ export async function fileTitles(folder) {
 
 // The files that fit, best first, each with a `score`. `sure` means that there were several words and all of them are in
 // its own name. `loose` means that nothing fits exactly, so "tutorial 3" was also taken as "Tutorial, Topic 3".
-export async function findFiles(folder, words, also = '') {
+// `byName` means that only the lecturer's file name says it, not the title on xSiTe.
+export const findFiles = async (folder, words, also = '') => rankFiles(await fileTitles(folder), words, also);
+
+const split = new WeakMap(); // The words of a file, taken apart once however often it is searched.
+function wordsOf(file, also) {
+  if (!split.has(file)) {
+    const near = [file.title, ...(file.name && file.name !== file.title ? [file.name] : [])].map(written);
+    split.set(file, { near, own: near.flatMap(list => [...list, ...joined(list)]), title: [...near[0], ...joined(near[0])],
+      around: [file.section, also].map(written).flatMap(list => [...list, ...joined(list)]) });
+  }
+  return split.get(file);
+}
+
+// `files` comes from fileTitles, always with the same `also`.
+export function rankFiles(files, words, also = '') {
   const asked = parts(words).filter(word => !FILLER.has(word));
   if (!asked.length) return [];
-  const files = await fileTitles(folder);
   const fit = (wantedWords, loose) => files.map(file => {
-    const near = [file.title, ...(file.name && file.name !== file.title ? [file.name] : [])].map(parts);
-    const own = near.flatMap(list => [...list, ...joined(list)]);
-    const around = [file.section, also].map(parts).flatMap(list => [...list, ...joined(list)]);
+    const { near, own, around, title } = wordsOf(file, also);
     const all = [...own, ...around, ...CALLED[file.shown.category] ?? []];
     const named = wantedWords.filter(word => has(own, word)).length;
-    return { ...file, loose, sure: !loose && wantedWords.length > 1 && named === wantedWords.length,
+    const seen = [...title, ...around, ...CALLED[file.shown.category] ?? []];
+    // A number that only the file name has, beside a title with other numbers, is a coincidence.
+    // The title goes before the file name when the two name different topics.
+    const wrong = contradicts([near[0]], counted(asked)) || (loose && (contradicts(near, counted(asked)) ||
+      (title.some(digits) && wantedWords.some(word => digits(word) && !has(seen, word)))));
+    return { ...file, loose, byName: !wantedWords.every(word => has(seen, word)), sure: !loose && wantedWords.length > 1 && named === wantedWords.length,
       // A number in the name itself says most.
-      score: wantedWords.every(word => has(all, word)) ?
+      score: !wrong && wantedWords.every(word => has(all, word)) ?
         1 + named + wantedWords.filter(word => /\d/.test(word) && has(own, word)).length : 0 };
   }).filter(found => found.score).sort((a, b) => b.score - a.score);
   const exact = fit(phrases(asked), false);

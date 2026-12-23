@@ -3,6 +3,7 @@
 import { mkdir, readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { SNAPSHOT_DIR } from './config.js';
+import { decay } from './finding.js';
 import { listFiles, pagesOf } from './files.js';
 import { search } from './search.js';
 import { line, readJson, when, write } from './text.js';
@@ -65,7 +66,7 @@ const DETAILS = new Set(['titles', 'due dates', 'announcement texts', 'content t
 const collapsed = (had, has) => (had >= ENOUGH && has === 0) || (had >= 5 && has < had * 0.6);
 
 // `modules` is how many xSiTe listed this time.
-export async function checkup({ root = SNAPSHOT_DIR, modules, downloads = [], failedForums = [], prepared = new Map(), now = Date.now() }) {
+export async function checkup({ root = SNAPSHOT_DIR, modules, downloads = [], failedForums = [], prepared = new Map(), finding, now = Date.now() }) {
   const before = await loadHealth(root);
   const folders = (await readdir(root, { withFileTypes: true }).catch(() => [])).filter(entry => entry.isDirectory())
     .map(entry => join(root, entry.name));
@@ -119,10 +120,13 @@ export async function checkup({ root = SNAPSHOT_DIR, modules, downloads = [], fa
     if (state !== 'ok' && state !== 'unavailable') problems.push(`${line(name)}: files could not be listed.`);
     if (failed.length) problems.push(`${line(name)}: ${failed.length} files did not download: ${failed.slice(0, 3).map(line).join(', ')}.`);
   }
+  const worse = finding && decay(finding, before?.finding?.best, now);
+  if (worse) problems.push(...worse.problems);
   // What the owner has heard about stays known until it is solved, whoever asked for the refresh.
   const told = (before?.told ?? []).filter(problem => problems.includes(problem));
   await mkdir(root, { recursive: true, mode: 0o700 });
-  await write(file(root), JSON.stringify(current.length ? { at: now, good: now, problems, counts, total, told } :
+  await write(file(root), JSON.stringify(current.length ? { at: now, good: now, problems, counts, total, told,
+    ...(finding && { finding: { ...finding, best: worse.best } }) } :
     { ...before, at: now, problems, told }));
   return { problems, fresh: problems.filter(problem => !told.includes(problem)) };
 }
@@ -158,7 +162,8 @@ export async function staleness(root = SNAPSHOT_DIR, now = Date.now()) {
 export async function healthReport(root = SNAPSHOT_DIR, now = Date.now()) {
   const health = await loadHealth(root);
   if (!health) return 'No checkup yet: it runs at the end of each refresh.';
-  const { good, total, failure, problems = [] } = health;
+  const { good, total, failure, problems = [], finding } = health;
+  const nothing = (await readJson(join(root, '.searches.json')))?.nothing ?? [];
   const old = good && now - good > STALE;
   const ok = good && !failure && !old && !problems.length;
   return [
@@ -168,6 +173,9 @@ export async function healthReport(root = SNAPSHOT_DIR, now = Date.now()) {
     ...(total ? [`${total.modules} modules, ${total.searchable} of ${total.files} files searchable` +
       `${total.scanned ? ` (${total.scanned} are pictures without text)` : ''}` +
       `${total.large ? `, ${total.large} over 100 MB not saved` : ''}.`] : []),
+    ...(finding ? [`Finding files: ${Math.round(finding.score * 100)}% of ${finding.tried} test searches work` +
+      `${finding.own ? `, and ${finding.own - finding.lost.length} of ${finding.own} of your own` : ''}.`] : []),
+    ...(nothing.length ? [`Found nothing lately: ${nothing.slice(0, 5).map(({ query }) => `"${line(query)}"`).join(', ')}.`] : []),
     ...problems.map(problem => `- ${problem}`),
   ].join('\n');
 }
