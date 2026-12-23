@@ -42,3 +42,13 @@ test('failed and oversized files are reported and tried again next time', async 
   assert.deepEqual(await readdir(folder), []);
   assert.equal((await saveFiles(folder, items, answer('ok'))).added, 2);
 });
+
+test('an error page is never saved as the file, whatever it holds', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'sit-error-'));
+  const items = [{ id: 1, title: 'Notes', type: 'pdf', modified: 'a' }];
+  for (const answer of [{ status: 500, bytes: Buffer.from('<h1>Sorry</h1>') }, { status: 200 }]) {
+    assert.deepEqual((await saveFiles(folder, items, async () => answer)).failed, ['Notes']);
+    assert.deepEqual((await readdir(folder)).filter(name => !name.startsWith('.')), []);
+  }
+  await rm(folder, { recursive: true });
+});

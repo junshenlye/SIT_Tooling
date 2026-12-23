@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { activity } from '../core/agenda.js';
 import { index, loadForums, readForums, thread, writeForums } from '../core/forums.js';
 import { plain } from '../core/text.js';
 
@@ -77,4 +78,27 @@ test('turns formatted posts into plain text when that is all there is', () => {
   assert.equal(plain({ Text: '', Html: '<style>p{}</style><p>Is 2 &lt; 3&#63;</p>\n<ul><li>yes</li></ul>' +
     '<p><a href="https://example.test/x">notes</a> <img src="y"></p><script>bad()</script>' }),
   'Is 2 < 3?\n\n- yes\nnotes (https://example.test/x) [image]');
+});
+
+test('from xSiTe to the answer: only recent replies to your own posts are yours', async () => {
+  const root = join(directory, 'activity');
+  const now = Date.UTC(2026, 11, 14);
+  const at = days => new Date(now - days * 86_400_000).toISOString();
+  const posts = [post(1, 1, null, { PostingUserId: 7, DatePosted: at(40) }),
+    post(2, 1, 1, { PostingUserDisplayName: 'Recent', DatePosted: at(3) }),
+    post(3, 1, 1, { PostingUserDisplayName: 'Old', DatePosted: at(30) }),
+    post(4, 1, 2, { PostingUserDisplayName: 'Elsewhere', DatePosted: at(2) })];
+  await writeForums(join(root, 'Networks_42'), 'Networks', await readForums(fake(posts), '/root', 42, undefined, '7'), now);
+  const text = await activity(root, now);
+  assert.match(text, /^# Forums, read .*Dec 2026/);
+  assert.match(text, /Subject 1: Recent replied to you/);
+  assert.doesNotMatch(text, /Old replied|Elsewhere replied/);
+});
+
+test('each topic lists its own threads only', () => {
+  const topic = (id, title) => ({ id, forum: 'F', title, state: 'ok',
+    posts: [{ id, thread: id, parent: null, subject: `About ${title}`, author: 'Sam', posted: '2026-12-01T00:00:00Z', text: 'x' }] });
+  const text = index({ name: 'Networks', state: 'ok', taken: 0, topics: [topic(1, 'Labs'), topic(2, 'Exam')] });
+  assert.equal(text.match(/About Labs/g).length, 1);
+  assert.ok(text.indexOf('About Labs') < text.indexOf('## F / Exam'));
 });

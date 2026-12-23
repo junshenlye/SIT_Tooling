@@ -231,3 +231,12 @@ test('the bot sends a waiting message once, with the Sign in button, even if cle
   assert.deepEqual(sent, [{ chat_id: 1, text: 'SIT wants a code',
     reply_markup: { inline_keyboard: [[{ text: 'Sign in', callback_data: 'signin' }]] } }]);
 });
+
+test('a sign-in that worked is not held against the next one, even when sessions carry no date', async () => {
+  const { sit, auto } = setup();
+  await auto.signIn();
+  sit.clock += 31 * MINUTE;
+  await auto.signIn();
+  assert.equal(sit.attempts, 2);
+  assert.equal(await auto.stuck(), null);
+});

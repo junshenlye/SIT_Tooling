@@ -264,3 +264,11 @@ test('the daily message: quiet when well, one on a new problem, and a sign of li
   assert.deepEqual(heard, ['Maths: grades could not be read.']);
   assert.deepEqual(await run('2026-10-05T00:00:00Z', { fresh: [] }), ['Weekly check. Working.']);
 });
+
+test('a checkup dated in the future, from a wrong clock, does not hide that the lists are old', async () => {
+  await service.refresh();
+  const path = join(root, '.health.json');
+  await writeFile(path, JSON.stringify({ ...JSON.parse(await readFile(path, 'utf8')), good: now + 365 * DAY }));
+  now += 10 * DAY;
+  assert.match(await service.tasks(), /^NOTE: xSiTe was last read/);
+});

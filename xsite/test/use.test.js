@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { createClient } from '../client/index.js';
+import { tasks } from '../core/agenda.js';
 import { XsiteError } from '../core/config.js';
 import { saveFiles } from '../core/download.js';
 import { createHttpServer } from '../server/http.js';
@@ -138,4 +139,73 @@ test('a long refresh says when it is done', async () => {
   const states = [{ state: 'busy' }, { state: 'active', last: { state: 'done' } }];
   await start({ refresh: async () => ({ state: 'running' }), status: async () => states.shift() }).tap('refresh');
   assert.equal(sent.at(-1).text, 'Read xSiTe.');
+});
+
+test('a file is opened without asking only when its own name has every word', async () => {
+  const folder = join(root, 'UCS1001-Critical-Thinking-BAC-2026-2027-T1_43');
+  const lists = async titles => writeFile(join(folder, 'data.json'), JSON.stringify({ id: 43, name: 'UCS', taken: 1,
+    sections: { content: { state: 'ok', items: titles.map(([title, section], i) => ({ id: i + 1, title, section, type: 'txt', modified: 'a' })) } } }));
+  await mkdir(join(folder, 'files'), { recursive: true });
+  for (const name of ['Quiz 1 answers', 'Answers', 'Notes']) await writeFile(join(folder, 'files', `${name}.txt`), `text of ${name}`);
+  const saved = names => writeFile(join(folder, 'files', '.saved.json'),
+    JSON.stringify(Object.fromEntries(names.map((name, i) => [i + 1, { name: `${name}.txt`, modified: 'a' }]))));
+  const ask = () => service.read({ module: '43', file: 'quiz 1 answers please' });
+
+  await lists([['Quiz 1 answers', ''], ['Answers', 'Quiz 1']]);
+  await saved(['Quiz 1 answers', 'Answers']);
+  assert.match(await ask(), /text of Quiz 1 answers/);
+
+  await rm(join(folder, 'files', 'Quiz 1 answers.txt'));
+  await lists([['Answers', 'Quiz 1'], ['Notes', 'Quiz 1 answers']]);
+  await saved(['Answers', 'Notes']);
+  await assert.rejects(ask(), { code: 'SEVERAL_FILES' });
+});
+
+test('words that say nothing find nothing, not everything', async () => {
+  assert.equal((await service.find({ query: 'please send me the' })).total, 0);
+});
+
+test('the rest of a long file can be asked for', async () => {
+  await writeFile(join(root, 'INF1103-Programming-2026-27-T1_42', 'files', 'long.txt'), `${'a'.repeat(150_000)}THE END`);
+  assert.doesNotMatch(await service.read({ module: 'inf1103', file: 'long.txt' }), /THE END/);
+  assert.match(await service.read({ module: 'inf1103', file: 'long.txt', offset: 149_990 }), /THE END/);
+});
+
+test('every kind of old button says so', async () => {
+  for (const kind of ['mod', 'cat', 'down', 'get']) {
+    await start().tap(`${kind}|gone`);
+    assert.match(sent.at(-1).text, /button has expired/, kind);
+  }
+});
+
+test('only work that is still open is listed, back to a week ago', async () => {
+  const now = Date.parse('2026-10-20T00:00:00Z');
+  const due = days => new Date(now + days * 86_400_000).toISOString();
+  const items = [['Open', 3], ['Handed in', 3, { submitted: due(-1) }], ['Ticked off', 3, { done: true }], ['Just missed', -6],
+    ['Long gone', -8], ['No date', null]].map(([title, days, more]) => ({ title, due: days === null ? null : due(days), ...more }));
+  await rm(root, { recursive: true });
+  await mkdir(join(root, 'Maths_1'), { recursive: true });
+  await writeFile(join(root, 'Maths_1', 'data.json'), JSON.stringify({ id: 1, name: 'Maths', taken: now,
+    sections: { assignments: { items }, quizzes: { items: [] }, due: { items: [] } } }));
+  const text = await tasks(root, now);
+  assert.deepEqual(items.map(item => item.title).filter(title => text.includes(title)), ['Open', 'Just missed']);
+});
+
+test('a double tap does the work once', async () => {
+  let refreshes = 0;
+  const bot = start({ ...service, refresh: async () => {
+    refreshes += 1;
+    await new Promise(resolve => setTimeout(resolve, 5));
+    return { state: 'done', problems: [] };
+  } });
+  await Promise.all([bot.tap('refresh'), bot.tap('refresh')]);
+  assert.equal(refreshes, 1);
+  await bot.tap('refresh');
+  assert.equal(refreshes, 2);
+});
+
+test('part of a word is enough, but a short word or a number must match whole', async () => {
+  const titles = async query => (await service.find({ query })).files.map(file => file.title).join();
+  assert.match(await titles('tutor sets'), /Tutorial Topic 3 Sets/);
+  assert.doesNotMatch(await titles('se'), /Sets/);
 });
