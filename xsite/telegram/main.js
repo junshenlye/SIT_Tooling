@@ -5,6 +5,7 @@ import { connect } from '../client/index.js';
 import { XsiteError } from '../core/config.js';
 import { COMMANDS, createBot, untilHour } from './bot.js';
 import { listen } from './listen.js';
+import { fileFrom } from './upload.js';
 
 try {
   const token = process.env.TELEGRAM_BOT_TOKEN;
@@ -38,7 +39,7 @@ try {
   }
 
   const report = error => console.error(error.message);
-  const bot = createBot({ telegram, xsite, userId, report });
+  const bot = createBot({ telegram, xsite, userId, report, download: fileFrom({ telegram, token }) });
 
   const hour = Number(process.env.XSITE_DIGEST_HOUR ?? 8);
   if (hour >= 0 && hour < 24) {

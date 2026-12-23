@@ -69,3 +69,16 @@ test('a failed hand-over is tried once, reported, and does not log the message',
   assert.match(s.sent[0].text, /xSiTe part is not answering/);
   assert.ok(!s.errors.join().includes('987654'));
 });
+
+test('a file that is sent goes to xSiTe, with or without a caption, and only from the owner', async () => {
+  const file = (from, type, caption) => ({ message: { caption, document: { file_id: 'f', file_name: 'a.vtt' }, from: { id: from }, chat: { id: from, type } } });
+  assert.equal(route(file(7, 'private', '1103 week 5 lecture')), 'xsite');
+  assert.equal(route(file(7, 'private', '/book')), 'xsite');
+  for (const d of ['addto|1', 'unadd|1']) assert.equal(route(tap(d)), 'xsite', d);
+  const s = setup();
+  await s.handle(file(8, 'private'));
+  await s.handle(file(7, 'group'));
+  assert.deepEqual([s.sent, s.forwarded], [[], []]);
+  await s.handle(file(7, 'private'));
+  assert.equal(s.forwarded[0].to, 'xsite');
+});

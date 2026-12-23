@@ -182,3 +182,14 @@ test('a button stays within the 64 bytes that Telegram allows, and after a resta
   assert.match(sent.at(-1).text, /button has expired/);
   assert.deepEqual((await service.todo()).ticked, []);
 });
+
+test('what xSiTe leaves open for years is only counted, but something saved is always listed', async () => {
+  site.quizzes.push({ title: 'Mock test', due: '2028-12-31T15:59:00Z' });
+  site.announcements.push({ title: 'Trip', posted: '2026-09-28T02:00:00Z', body: 'The trip report is due on 1 Jun 2027.' });
+  await write();
+  await service.save({ module: 'INF9101', title: 'Trip report', due: '2027-06-01', source: 'announcement "Trip"', quote: 'The trip report is due on 1 Jun 2027.' });
+  await start().type('/todo');
+  assert.doesNotMatch(sent.at(-1).text, /Mock test/);
+  assert.match(sent.at(-1).text, /Trip report/);
+  assert.match(sent.at(-1).text, /Not shown:.*1 due in more than five months/);
+});

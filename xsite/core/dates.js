@@ -97,8 +97,11 @@ export function datesIn(text, about = {}) {
   for (const m of text.matchAll(NUMBERS)) {
     const [, first, sign, second, year] = m;
     const before = text.slice(Math.max(0, m.index - 16), m.index);
-    // Without a year "3/4" is a date only after a word that asks for one, and "1.2.26" is a version.
-    if (year ? year.length === 2 && sign !== '/' : sign !== '/' || !(/\b(on|by|before|due|until|till)[:\s]*$/i.test(before) || WEEKDAY_BEFORE.test(before))) continue;
+    // Without a year "3/4" is a date only after a word that asks for one, and "1.2.26" is a version. "Test 15/10" is one
+    // too, as no mark is 15 out of 10.
+    const asked = /\b(on|by|before|due|until|till)[:\s]*$/i.test(before) || WEEKDAY_BEFORE.test(before) ||
+      (Number(first) > 12 && Number(second) <= 12 && /\b(quiz|test|exam|deadline|presentation)(\s*\d)?\s*[:(–-]?\s*$/i.test(before));
+    if (year ? year.length === 2 && sign !== '/' : sign !== '/' || !asked) continue;
     const [date, month] = Number(second) > 12 ? [second, first] : [first, second];
     if (Number(month) > 12) continue;
     add(m.index, m.index + m[0].length, { month: month - 1, date: Number(date), ...(year && { year: Number(year.length === 2 ? `20${year}` : year) }) });

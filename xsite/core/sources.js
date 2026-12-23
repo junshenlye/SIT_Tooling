@@ -1,9 +1,10 @@
 // Where a date or a requirement may come from: announcements, assignment instructions and the text of files.
-// Forum posts are left out: they are mostly from students.
+// Forum posts and lecture transcripts are left out: students speak there too, and captions mishear numbers.
 import { basename, join } from 'node:path';
 import { termOf } from './catalog.js';
 import { listFiles, pagesOf } from './files.js';
 import { line, readJson } from './text.js';
+import { isTranscript } from './transcript.js';
 
 // [{ kind, id, title, page, text, about }]. `about` says when it was written, for dates without a year.
 export async function sourcesOf(folder, data) {
@@ -26,7 +27,7 @@ export async function sourcesOf(folder, data) {
   const ids = new Map(Object.entries(saved).map(([id, { name }]) => [name, id]));
   const replaced = new Set(Object.values(saved).flatMap(({ old }) => old ?? [])); // The lecturer uploaded a newer copy.
   for (const name of await listFiles(folder)) {
-    if (replaced.has(name) && !ids.has(name)) continue;
+    if (isTranscript(name) || (replaced.has(name) && !ids.has(name))) continue;
     // A file whose text cannot be taken is in the checkup.
     for (const { label, text } of await pagesOf(folder, name).catch(() => [])) {
       found.push({ kind: 'file', id: ids.get(name) ?? null, title: name, page: label, text, about: older(text) ? { near } : written });

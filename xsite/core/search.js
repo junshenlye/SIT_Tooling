@@ -10,6 +10,7 @@ import { fileTitles } from './find.js';
 import { threads } from './forums.js';
 import { findModule } from './library.js';
 import { line, readJson, when } from './text.js';
+import { isTranscript, OTHER, WHO } from './transcript.js';
 
 const EXCERPT = 220;
 const COMMON = new Set(['a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'do', 'does', 'for', 'from', 'how', 'i', 'in',
@@ -52,7 +53,7 @@ async function* entries(folder) {
     // A file whose text cannot be taken can still be found by its name.
     const pages = await pagesOf(folder, name).catch(() => [{ label: '', text: '' }]);
     for (const { label, text } of pages) yield { kind: 'file', source: `file "${name}"${same ? '' : ` titled "${title}"`}`,
-      part: label, title: `${name} ${title}`, text };
+      part: label, title: `${name} ${title}`, text, speech: isTranscript(name) };
   }
   const forums = await readJson(join(folder, 'forums.json'));
   for (const topic of forums?.topics ?? []) {
@@ -74,8 +75,9 @@ async function foldersFor(module, root) {
   return found;
 }
 
-function excerpt(text, words) {
-  const flat = line(text);
+function excerpt(text, words, speech) {
+  // Who speaks changes with the line, so in a transcript the lines stay apart.
+  const flat = speech ? text.split('\n').map(line).filter(Boolean).join(' / ') : line(text);
   const lower = flat.toLowerCase();
   // The stretch that holds the most of the words.
   let start = 0;
@@ -88,7 +90,9 @@ function excerpt(text, words) {
       if (count > most) [start, most] = [from, count];
     }
   }
-  return (start ? '…' : '') + flat.slice(start, start + EXCERPT) + (start + EXCERPT < flat.length ? '…' : '');
+  const turn = flat.lastIndexOf(' / ', start - 1);
+  const other = speech && start && flat.startsWith(OTHER, turn < 0 ? 0 : turn + 3) && !flat.startsWith(OTHER, start) ? `${OTHER} ` : '';
+  return other + (start ? '…' : '') + flat.slice(start, start + EXCERPT) + (start + EXCERPT < flat.length ? '…' : '');
 }
 
 // "inherit" also finds "inheritance"; short words and numbers must match whole.
@@ -135,7 +139,7 @@ export async function search({ query, module, limit = 6 }, root = SNAPSHOT_DIR) 
   return [
     ...shown.map(parts => {
       const where = parts.filter(part => part.part).slice(0, 4).map(part => part.part).join(', ');
-      const text = excerpt(parts[0].text, words);
+      const text = excerpt(parts[0].text, words, parts[0].speech);
       return `- ${names.get(parts[0].folder)} | ${parts[0].source}${where && ` | ${where}`}${text && `\n  ${text}`}`;
     }),
     ...(best.length > shown.length ? [`${best.length - shown.length} more places. Add a word or a module to narrow it.`] : []),
@@ -152,12 +156,65 @@ const SIGNALS = [
 ];
 const MOST = 8;
 
+// What a lecturer says about the exam, most useful first. Looked for in transcripts only: elsewhere it is noise.
+const SPOKEN = [
+  /\b(will|won'?t|might|may|could|can|going to|gonna|always|usually|not|never|definitely)\b[^.?!]{0,30}\b(come|comes|coming|came) out\b|\b(in|on|for) (the|your|this) (final |mid-?term )?(exams?|quiz(zes)?|tests?|finals?|mid-?terms?|papers?)\b|\bnot (be )?(tested|examinable|examined|in the (exam|quiz|test|final))\b/i,
+  ...SIGNALS.map(([, pattern]) => pattern),
+  /\b(remember|memori[sz]e|take note of|pay attention to|don'?t forget) (this|that|these|those|it)\b|\b(this|that|it) is (very |really |super )?important\b/i,
+];
+const SAID = 15;
+const QUOTE = 260;
+
+// The pages of one transcript as signals with their minute. Speech is put together again first, because a sentence can
+// run on into the next minute, and captions often have no full stops.
+function spoken(pages) {
+  const turns = [];
+  for (const { part, text, source } of pages) {
+    for (const said of text.split('\n').filter(Boolean)) {
+      const other = said.startsWith(OTHER);
+      const words = other ? said.slice(OTHER.length + 1) : said;
+      if (turns.at(-1)?.other !== other) turns.push({ other, source, text: '', minutes: [] });
+      const turn = turns.at(-1);
+      if (turn.text) turn.text += ' ';
+      turn.minutes.push([turn.text.length, part]);
+      turn.text += words;
+    }
+  }
+  return turns.flatMap(({ other, source, text, minutes }) => {
+    const found = [];
+    let previous = 0;
+    for (const { 0: sentence, index } of text.matchAll(/[^]+?(?:[.!?]+(?:\s+|$)|$)/g)) {
+      const taken = [];
+      for (const [order, pattern] of SPOKEN.entries()) {
+        for (const match of sentence.matchAll(new RegExp(pattern, 'gi'))) {
+          if (taken.length >= 1000) break; // A lecture without full stops is one sentence.
+          const at = index + match.index;
+          if (taken.some(([from, to]) => at >= from && at < to)) continue;
+          // "Remember this." needs the sentence before it. A long one is cut around the words.
+          const whole = sentence.length <= QUOTE;
+          const vague = sentence.length < 25 || (sentence.length < 80 && /^(this|that|it|these|those|remember)\b/i.test(sentence));
+          let from = !whole ? Math.max(index, at - 120) : vague ? Math.max(previous, index - 120) : index;
+          while (from > 0 && text[from - 1] !== ' ') from -= 1;
+          const to = whole ? index + sentence.length : from + QUOTE;
+          taken.push(whole ? [index, to] : [from, to]);
+          found.push({ order, other, source, part: minutes.findLast(([start]) => start <= at)[1],
+            text: `${other ? `${OTHER} ` : ''}${from !== index && from !== previous ? '…' : ''}${text.slice(from, to).trim()}${!whole && to < index + sentence.length ? '…' : ''}` });
+        }
+      }
+      previous = index;
+    }
+    return found;
+  });
+}
+
 export async function hints({ module }, root = SNAPSHOT_DIR) {
   const folder = await findModule(module, root);
   const groups = SIGNALS.map(([name]) => ({ name, found: [] }));
   const seen = new Set();
+  const transcripts = new Map();
   for await (const entry of entries(folder)) {
-    if (!['announcement', 'assignment', 'post', 'file'].includes(entry.kind)) continue;
+    if (entry.speech) transcripts.set(entry.source, [...(transcripts.get(entry.source) ?? []), entry]);
+    if (entry.speech || !['announcement', 'assignment', 'post', 'file'].includes(entry.kind)) continue;
     for (const sentence of String(entry.text ?? '').split(/(?<=[.!?])\s+|\n+/)) {
       const text = line(sentence);
       const at = text.length < 20 || seen.has(text) ? -1 : SIGNALS.findIndex(([, pattern]) => pattern.test(text));
@@ -175,6 +232,12 @@ export async function hints({ module }, root = SNAPSHOT_DIR) {
     const left = found.length - rows.length;
     return `## ${name}\n\n${rows.join('\n')}${left ? `\n${left} more: search for the words you need.` : ''}`;
   });
+  const said = [...transcripts.values()].flatMap(spoken).sort((a, b) => a.other - b.other || a.order - b.order);
+  if (said.length) {
+    parts.push(`## Said in lectures\n\nFrom transcripts, which can mishear words. ${WHO}\n\n` +
+      said.slice(0, SAID).map(item => `- "${item.text}"\n  ${item.source}${item.part ? `, ${item.part}` : ''}`).join('\n') +
+      (said.length > SAID ? `\n${said.length - SAID} more: search for the words you need.` : ''));
+  }
   return `# What was said about assessment: ${nameOf(folder)}\n\nExact sentences, picked by wording. Forum posts may ` +
     `be from students. A quiz may cover things nobody mentioned.\n\n${parts.join('\n\n') || 'Nothing found.'}\n`;
 }

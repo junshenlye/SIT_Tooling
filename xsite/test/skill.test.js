@@ -11,7 +11,7 @@ import { createMcpServer } from '../mcp/tools.js';
 
 const SKILLS = new URL('../skills/', import.meta.url);
 // Named in a skill before it exists; the skill must then say "if available".
-const COMING = ['xsite_task_save'];
+const COMING = [];
 
 async function toolNames() {
   const [near, far] = InMemoryTransport.createLinkedPair();

@@ -18,6 +18,12 @@ for (const [text, ...expected] of [
   ['Due by 05/10/2026 or 2026-10-06', '2026-10-05', '2026-10-06'],
   ['Due 23-Nov', '2026-11-23'],
   ['Submit by 5/10', '2026-10-05'],
+  // No mark is 15 out of 10, so this can only be a day.
+  ['Test 15/10, bring a pen', '2026-10-15'],
+  ['Quiz 1: 15/10', '2026-10-15'],
+  ['Quiz: 8/10 and test 8/15'],
+  ['Quiz 1 15/20'],
+  ['The ratio is 15/10'],
   ['The quiz is on 31 Sep 2026'],
   ['The quiz covers half of Unit 2/5 and gives 5/10 marks'],
   ['Students may 5 times submit; version 1.2.26 is due'],

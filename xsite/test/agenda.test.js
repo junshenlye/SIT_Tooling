@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { tasks } from '../core/agenda.js';
+import { createTodo } from '../core/todo.js';
 
 const NOW = Date.parse('2026-10-01T02:00:00Z');
 const MATHS = 'INF9101-Maths-2026-27-T1_1';
@@ -222,4 +223,14 @@ test('of several texts about one day, the one that says the time goes first', as
   await module(MATHS, { announcements: [news('Reminder', 'Do not forget the lab quiz on 7 Oct 2026.'),
     news('Lab quiz', 'The lab quiz is on 7 Oct 2026, 9am.', '2026-09-20T02:00:00Z')] });
   assert.match(await unchecked(), /"The lab quiz is on 7 Oct 2026, 9am\." .*and 1 more mention/);
+});
+
+test('a day that was only said in a lecture is not listed as a date, and cannot be saved', async () => {
+  const cue = 'WEBVTT\n\n00:00:01.000 --> 00:00:05.000\nMia Quill: The quiz is on 14 Oct 2026, I think.\n';
+  await module(MATHS, { files: { 'Week 5 Lecture transcript.vtt': cue, 'Plan.txt': 'The test is on 21 Oct 2026.' } });
+  const found = await unchecked();
+  assert.match(found, /21 Oct/);
+  assert.doesNotMatch(found, /14 Oct|transcript/);
+  await assert.rejects(createTodo(root, () => NOW).save({ module: MATHS, title: 'Quiz', due: '2026-10-14',
+    source: 'file "Week 5 Lecture transcript.vtt"', quote: 'The quiz is on 14 Oct 2026' }));
 });

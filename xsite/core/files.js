@@ -4,6 +4,7 @@ import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { XsiteError } from './config.js';
 import { fromHtml, line, readJson, write } from './text.js';
+import { fromTranscript, isTranscript, OTHER } from './transcript.js';
 
 export const PART = 30_000;
 const MAX_BYTES = 100 * 1024 * 1024;
@@ -40,6 +41,7 @@ const xml = value => value.replace(/<\/(w:p|a:p)>/g, '\n').replace(/<w:tab\b[^>]
 async function extract(name, bytes) {
   const type = extname(name).toLowerCase();
   if (type === '.html' || type === '.htm') return fromHtml(bytes.toString('utf8'));
+  if (isTranscript(name)) return fromTranscript(bytes.toString('utf8'), name);
   if (PLAIN.has(type)) return bytes.toString('utf8');
   if (type === '.pdf') {
     const { extractText, getDocumentProxy } = await import('unpdf');
@@ -69,7 +71,9 @@ async function extract(name, bytes) {
 // Taking the text out of a PDF is slow, so it is kept beside the files until the file changes.
 async function textOf(folder, name, path) {
   const kept = join(folder, 'files', '.text', `${name}.json`);
-  const before = await readJson(kept);
+  const nameless = isTranscript(name);
+  let before = await readJson(kept);
+  if (nameless && !before?.nameless) before = null; // Kept when names were not taken off yet.
   const found = await stat(path).catch(() => null);
   // Cleared to save space: its text is still here, so it can still be searched.
   if (!found && before) return before.text;
@@ -90,13 +94,14 @@ async function textOf(folder, name, path) {
   }
   // Only a saving of time: a full or read-only disk must not stop the reading.
   await mkdir(join(folder, 'files', '.text'), { recursive: true, mode: 0o700 })
-    .then(() => write(kept, JSON.stringify({ stamp, hash, text }))).catch(() => {});
+    .then(() => write(kept, JSON.stringify({ stamp, hash, text, ...(nameless && { nameless }) }))).catch(() => {});
   return text;
 }
 
 // [{ label: 'page 3', number: 3, text }], or one part without a label for a file that has no pages.
+// The pages of a transcript are its minutes: 'minute 72 (1:12:00)'.
 function split(text) {
-  const parts = text.split(/^--- ((?:page|slide) (\d+)) ---$/m);
+  const parts = text.split(/^--- ((?:page|slide|minute) (\d+)(?: \(\d+:\d\d:\d\d\))?) ---$/m);
   if (parts.length === 1) return [{ label: '', number: 1, text }];
   const pages = [];
   for (let i = 1; i < parts.length; i += 3) {
@@ -117,7 +122,8 @@ function range(value) {
 export async function outline(folder, name) {
   const pages = await pagesOf(folder, name);
   if (!pages[0].label) throw new XsiteError('NO_PAGES', `${name} has no pages. Read it without an outline.`);
-  return `# ${name}: ${pages.length} pages\n\n` +
+  const minutes = pages[0].label.startsWith('minute');
+  return `# ${name}: ${minutes ? `minutes ${pages[0].number} to ${pages.at(-1).number}` : `${pages.length} pages`}\n\n` +
     pages.map(page => `${page.number}. ${line(page.text).slice(0, 80) || '(no text)'}`).join('\n');
 }
 
@@ -130,10 +136,14 @@ export async function readText(folder, wanted, offset = 0, pages) {
     if (!all[0].label) throw new XsiteError('NO_PAGES', `${name} has no pages. Read it without them.`);
     text = all.filter(page => page.number >= from && page.number <= to)
       .map(page => `--- ${page.label} ---\n${page.text}`).join('\n\n');
-    if (!text) throw new XsiteError('NO_PAGES', `${name} has ${all.length} pages.`);
+    if (!text) throw new XsiteError('NO_PAGES', all[0].label.startsWith('minute') ?
+      `Nothing is said then: ${name} has minutes ${all[0].number} to ${all.at(-1).number}.` : `${name} has ${all.length} pages.`);
   }
   const part = text.slice(offset, offset + PART);
   const left = text.length - offset - part.length;
-  return `# ${name}\n\n${part || 'No text found: it may be scanned pictures.'}` +
+  // From the middle of a remark: say again whose it is.
+  const start = text.lastIndexOf('\n', offset - 1) + 1;
+  const other = isTranscript(name) && offset > start && offset < text.length && text.startsWith(OTHER, start) ? `${OTHER} …` : '';
+  return `# ${name}\n\n${other}${part || 'No text found: it may be scanned pictures.'}` +
     (left > 0 ? `\n\n[${left} characters more: ask again with offset ${offset + PART}]` : '');
 }

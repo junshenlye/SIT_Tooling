@@ -1,6 +1,7 @@
 // Everything the tool can do, in one place. The MCP and Telegram layers only call these.
 import { readdir, readFile, stat } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { basename, extname, join } from 'node:path';
+import { addFile, checked, dropFile, sortOut, typeOf, withoutNames } from '../core/added.js';
 import { activity, agenda, outlook, tasks } from '../core/agenda.js';
 import { SNAPSHOT_DIR, XsiteError } from '../core/config.js';
 import { filePath, listFiles, outline, readText } from '../core/files.js';
@@ -16,6 +17,7 @@ import { hints, search } from '../core/search.js';
 import { trimesters } from '../core/catalog.js';
 import { createBrief } from '../core/brief.js';
 import { createShelf } from '../core/shelf.js';
+import { isTranscript } from '../core/transcript.js';
 import { folderFor } from '../core/snapshot.js';
 import { createTodo } from '../core/todo.js';
 
@@ -74,13 +76,18 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
     if (titled.length === 1 && !(await listFiles(folder)).some(name => name.toLowerCase() === asked)) {
       return filePath(folder, titled[0].name);
     }
+    let part; // "week 5 lecture" is a part of a transcript's name, but it can also mean the slides.
     try {
-      return await filePath(folder, file);
+      const found = await filePath(folder, file);
+      if (!isTranscript(found.name) || asked.includes('transcript') || asked === found.name.toLowerCase()) return found;
+      part = found;
+      throw new XsiteError('NO_SUCH_FILE', 'Not by its name alone.');
     } catch (error) {
       if (error.code !== 'NO_SUCH_FILE') throw error;
       const all = await findFiles(folder, file);
       const top = all.filter(entry => entry.score === all[0].score);
       const best = all.length === 1 || (top.length === 1 && top[0].sure) ? top : all; // Otherwise the caller chooses.
+      if (!best.length && part) return part;
       if (!best.length) throw error;
       if (best.length > 1) {
         throw new XsiteError('SEVERAL_FILES', `Several files match: ${best.slice(0, 15).map(entry => entry.title).join(', ')}`);
@@ -374,6 +381,27 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
     },
     // The morning message, once a day. `sent` says that the one with that key arrived.
     brief: async ({ sent } = {}) => (sent ? morning.sent(sent) : morning.next()) ?? null,
+    // A transcript that the owner sent. The caption says the module and what it is; without a clear module it asks.
+    async addfile({ name, caption, data, module }) {
+      const bytes = checked(name, data);
+      const terms = trimesters((await folders()).sort());
+      const modules = [...terms].sort(([, a], [, b]) => b.current - a.current || b.order - a.order)
+        .map(([folder, { current }]) => ({ module: folder, label: named(folder, terms), current }));
+      if (module !== undefined && !terms.has(module)) throw new XsiteError('NO_SUCH_MODULE', 'That module is not here.');
+      const own = basename(String(name), extname(name));
+      const found = sortOut(caption || own, modules, module);
+      if (!found.module || (!caption && !module)) {
+        const likely = caption && found.likely.length ? found.likely : modules;
+        return { state: 'ask', modules: likely.slice(0, 50).map(({ current, ...entry }) => entry) };
+      }
+      const title = found.title && caption ? found.title : withoutNames(sortOut(own, modules, found.module).title);
+      const done = await addFile(join(root, found.module), { title, type: typeOf(name), bytes, now: now() });
+      return { ...done, module: found.module, label: named(found.module, terms) };
+    },
+    async dropfile({ module, file }) {
+      if (!(await folders()).includes(module)) throw new XsiteError('NO_SUCH_MODULE', 'That module is not here.');
+      return dropFile(join(root, module), file);
+    },
     // A message for the owner from the automatic sign-in, if one is waiting.
     notice: async ({ seen }) => (await auto?.notice(seen)) ?? null,
   };

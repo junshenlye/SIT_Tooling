@@ -9,7 +9,7 @@ from Telegram. It only reads xSiTe.
 | `server/` | owns the browser and the saved session; everything goes through `service.js` |
 | `client/` | how the other layers reach the server |
 | `mcp/` | tools for a model: read, and put files under Saved; never sign in or post |
-| `telegram/` | your controls: `/todo`, `/files` and `/xsite`, the sign-in code, the daily reading |
+| `telegram/` | your controls: `/todo`, `/files` and `/xsite`, the sign-in code, the daily reading, transcripts you send |
 | `cli/` | the same reading from a terminal |
 
 [`deploy/`](../deploy/README.md) runs it as a service with a Claude connector. The rest of this page runs it on
@@ -43,6 +43,24 @@ the heart adds or removes a module. Everything else stays under Other modules.
 
 `/clear` empties the chat, the booking bot's messages included. Files stay on the server. Telegram does not let a bot
 delete messages over two days old.
+
+### Lecture transcripts
+
+Send the bot a transcript file (`.vtt`, `.srt` or `.txt`, up to 5 MB) with a caption such as `1103 week 5 lecture`. It is
+saved in that module as `Week 5 Lecture transcript.vtt`, and the answer has an **Undo** button. Without a caption, or when the
+module is not clear, it asks. Then ask Claude *"what did the lecturer say about heaps in week 5?"* and the answer can name
+the minute: `pages: "70-75"` means minutes 70 to 75.
+
+- Speakers' names are taken off. Whoever speaks most is unmarked, everyone else is `[other speaker]`. If the file does not
+  say who speaks, nobody can be marked, so any of it may be a student's. A name that is spoken aloud stays. The file itself
+  keeps its names, and only you can get it, in Telegram.
+- Files from Zoom and Teams say clearly who speaks. In one typed by hand a name can look like a subject (`Python: ...`), so
+  a single first name that is there only once may stay, and a few words before a colon may go.
+- **Undo** works until the bot restarts. After that, send the same file again and tap **Remove**.
+- A deadline that is only said in a lecture is not in the to-do list.
+- Captions mishear words. Check what matters against the slides. Plain text has no minutes.
+- **A transcript holds other people's words, students included.** It stays on your server, and what Claude reads of it is sent
+  to Claude. Send only recordings you may use. xSiTe does not have the file, so the cleanup never deletes it.
 
 Every morning it reads xSiTe by itself, saves new files and checks itself. Then you get at most one message. It names a
 deadline when it is new, when it changed, and on the day and the two days before it; the rest of the week is one count. Dates
@@ -175,7 +193,7 @@ Then ask in plain words: *"What did I miss on the forums?"*, *"Get the INF1001 l
 | `xsite_pin_file` | Put a file under Saved in `/files`, or take it off | only if the file was cleared |
 | `xsite_status` | Is the sign-in still good? | yes |
 
-Search and exam hints cover what the last refresh saved. Hints are picked
+Search and exam hints cover what the last refresh saved. What lecturers said comes under its own heading, with the minute. Hints are picked
 by wording, so they can miss things. The text of each file is kept in `files/.text/`, also after the file is cleared.
 
 It cannot sign in, and never sees your password or code: when the session expires, run `node cli/xsite.js login`

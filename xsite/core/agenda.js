@@ -201,10 +201,12 @@ export async function outlook(root = SNAPSHOT_DIR, now = Date.now()) {
     ...(task.needs?.length && { needs: needsText(task) }), ...(task.notes.length && { notes: task.notes }), ...(task.file && { file: task.file }) });
   const until = startOf(dayOf(now)) + 8 * DAY;
   const soon = at => at < until - 5 * DAY && { soon: true }; // Today and the two days after it.
+  // Mock tests stay open for years. Beyond a trimester xSiTe's own are only counted; what was saved always stays.
+  const far = task => !task.saved && task.at >= now + 150 * DAY;
   const many = why => undated.filter(item => item.why === why).length;
   return { taken, days: taken ? Math.floor((now - taken) / DAY) : null, gaps, damaged: Boolean(damaged),
     late: list.filter(task => task.at < now && (task.saved || task.at >= now - 7 * DAY)).map(slim),
-    week: list.filter(task => task.at >= now && task.at < until).map(task => ({ ...slim(task), ...soon(task.at) })), later: list.filter(task => task.at >= until).map(slim),
+    week: list.filter(task => task.at >= now && task.at < until).map(task => ({ ...slim(task), ...soon(task.at) })), later: list.filter(task => task.at >= until && !far(task)).map(slim), far: list.filter(far).length,
     undated: undated.filter(item => !item.why).map(slim), practice: many('practice'), marked: many('marked'), other: many('other'),
     near: dates.filter(date => startOf(date.day) < until).map(date => ({ key: `${date.folder} ${date.day} ${date.kindOf}`, ...soon(startOf(date.day >= dayOf(now) ? date.day : date.end)), date: brief(span(date)), label: date.short, title: date.title, text: date.brief, doubt: doubts(date) })),
     unchecked: dates.length, ticked: ticked.slice(0, 20).map(({ key, title, short }) => ({ key, title, label: short })) };

@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { ORDER } from '../core/catalog.js';
 import { XsiteError } from '../core/config.js';
 import { when } from '../core/text.js';
+import { uploads } from './upload.js';
 
 const button = (text, data) => ({ text, callback_data: data });
 export const COMMANDS = [
@@ -12,7 +13,7 @@ export const COMMANDS = [
   { command: 'clear', description: 'Empty this chat' },
 ];
 const HELP = `${COMMANDS.map(({ command, description }) => `/${command}  ${description}`).join('\n')}\n\n` +
-  'Or type what you want, like: week 5 lab';
+  'Or type what you want, like: week 5 lab\nOr send a lecture transcript (.vtt) with a caption, like: 1103 week 5 lecture';
 
 const PAGE = 20;
 
@@ -65,8 +66,9 @@ function todoList(found) {
     if (items === found.week) text += texts;
   }
   if (!texts && !groups.some(([, items]) => items.length)) text += '\n\nNothing to do that I know of.';
-  const rest = [[found.practice, 'for practice'], [found.marked, 'with a mark already'], [found.other, 'in modules outside this trimester']].filter(([many]) => many);
-  if (rest.length) text += `${found.undated.length ? '' : '\n\nNo date'}\nNot shown: ${rest.map(entry => entry.join(' ')).join(', ')}.`;
+  const rest = [[found.practice, 'for practice'], [found.marked, 'with a mark already'], [found.other, 'in modules outside this trimester'],
+    [found.far, 'due in more than five months']].filter(([many]) => many);
+  if (rest.length) text += `${found.undated.length ? '' : '\n'}\nNot shown: ${rest.map(entry => entry.join(' ')).join(', ')}.`;
   const later = found.unchecked - Math.min(found.near.length, 5);
   if (later && texts) text += `\n\n${later} more date${later > 1 ? 's' : ''} in announcements and files. Ask Claude.`;
   else if (later) {
@@ -109,7 +111,7 @@ const refreshWords = result => result.state === 'running' ? 'xSiTe is taking ver
   result.error === 'WAITING_FOR_CODE' ? 'xSiTe needs your Authenticator code to sign in: /xsite' :
   `Refresh failed: ${result.message}`;
 
-export function createBot({ telegram, xsite, userId, now = Date.now, report = () => {},
+export function createBot({ telegram, xsite, userId, download, now = Date.now, report = () => {},
   pause = () => delay(30_000) }) {
   const buttons = new Map(); // Short keys, because a button holds only 64 bytes.
   let count = 0;
@@ -134,7 +136,7 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
   async function menu(chat, message, text, rows) {
     if (message === undefined) return say(chat, text, rows);
     await telegram('editMessageText', { chat_id: chat, message_id: message, text,
-      reply_markup: { inline_keyboard: rows } }).catch(() => say(chat, text, rows));
+      reply_markup: { inline_keyboard: rows ?? [] } }).catch(() => say(chat, text, rows));
   }
   const fileButton = (entry, number, words) => {
     const code = entry.label && codeOf(entry.module);
@@ -358,6 +360,8 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     },
   };
 
+  Object.assign(actions, uploads({ xsite, download, buttons, keep, menu, button, expired: chat => say(chat, OLD) }));
+
   const busy = new Set();
   async function handle(update) {
     const press = update.callback_query;
@@ -388,6 +392,7 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
         return await signedIn(chat);
       }
       if (!press && text.startsWith('/')) kind = text.slice(1).split(/[\s@]/)[0];
+      else if (message.document && !press) [kind, value] = ['document', keep({ document: message.document, caption: message.caption })];
       else if (!press) [kind, value] = text ? ['find', text] : ['start'];
       const action = Object.hasOwn(actions, kind) ? actions[kind] : kind === 'x' ? null : actions.start;
       const once = `${kind}|${value}`;
