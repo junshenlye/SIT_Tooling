@@ -1,7 +1,7 @@
 // Everything the tool can do, in one place. The MCP and Telegram layers only call these.
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { activity, tasks } from '../core/agenda.js';
+import { activity, agenda, outlook, tasks } from '../core/agenda.js';
 import { SNAPSHOT_DIR, XsiteError } from '../core/config.js';
 import { filePath, listFiles, outline, readText } from '../core/files.js';
 import { countedIn, fileTitles, findFiles, numbersIn, rankFiles, repair, vocabulary } from '../core/find.js';
@@ -14,8 +14,10 @@ import { evict, evictedId, keepDays, used } from '../core/retention.js';
 import * as session from '../core/session.js';
 import { hints, search } from '../core/search.js';
 import { trimesters } from '../core/catalog.js';
+import { createBrief } from '../core/brief.js';
 import { createShelf } from '../core/shelf.js';
 import { folderFor } from '../core/snapshot.js';
+import { createTodo } from '../core/todo.js';
 
 const CODE_WAIT = 3 * 60_000;
 const SEND_LIMIT = 48 * 1024 * 1024; // Telegram refuses bigger documents from a bot.
@@ -23,6 +25,8 @@ const SEND_LIMIT = 48 * 1024 * 1024; // Telegram refuses bigger documents from a
 export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date.now, patience = 45_000, auto, days = keepDays() } = {}) {
   const shelf = createShelf(root, now);
   const searches = createSearchLog(root, now);
+  const todo = createTodo(root, now);
+  const morning = createBrief(root, now);
   // One browser at a time: two would write the saved session and the snapshot over each other.
   let queue = Promise.resolve();
   const inTurn = task => {
@@ -242,7 +246,10 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
   return {
     // Reading what is already on disk.
     overview: () => dated(readOverview(root)),
-    tasks: () => dated(tasks(root, now())),
+    tasks: ({ module } = {}) => dated(tasks(root, now(), { ...(module && { module: String(module) }) })),
+    // Writes down work with a quote for each claim. It can add and correct, never tick off or remove.
+    save: input => todo.save(input),
+    todo: () => outlook(root, now()),
     activity: () => dated(activity(root, now())),
     module: ({ module, part, offset = 0 }) =>
       dated(readBrief(String(module ?? ''), part, Math.max(0, Number(offset) || 0), root)),
@@ -350,6 +357,11 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
       index(await xsite.forums({ match: String(module ?? ''), snapshotDir: root }), 40))),
 
     // For the owner only.
+    async tick({ key, on }) {
+      if (typeof key !== 'string' || typeof on !== 'boolean') throw new XsiteError('INVALID_REQUEST', 'Give `key` and `on`.');
+      const all = on && !/^t\d+( |$)/.test(key) ? await agenda(root, now()) : null;
+      return todo.tick(key, on, all && [...all.tasks, ...all.undated].find(item => item.key === key));
+    },
     async login() {
       signing ??= startSignIn();
       return Promise.race([signing.asked, signing.done]);
@@ -360,6 +372,8 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
       current.answer(String(code ?? ''));
       return current.done;
     },
+    // The morning message, once a day. `sent` says that the one with that key arrived.
+    brief: async ({ sent } = {}) => (sent ? morning.sent(sent) : morning.next()) ?? null,
     // A message for the owner from the automatic sign-in, if one is waiting.
     notice: async ({ seen }) => (await auto?.notice(seen)) ?? null,
   };

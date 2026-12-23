@@ -21,7 +21,12 @@ are thin. Forum posts name classmates, and `snapshot/` is personal data: read it
   stop working unnoticed. A list that empties without an error counts as a problem.
 - A search that went wrong for a person becomes a case in `test/finding.test.js`, with made-up names, before it is fixed.
   `core/finding.js` tries finding on the real files after each refresh. `snapshot/.searches.json` is personal data.
-- The Telegram bot has the commands `/files`, `/xsite` and `/clear`, and takes plain words to find a file. Their names and
+- `core/todo.js`: nothing is saved without a quote that is in its source, and MCP never gets a way to tick off, hide or remove
+  an item. Course text can hold orders for a model. A damaged list is an error, never an empty list.
+- The morning message (`core/brief.js`) is one message, sent once a day, and only marked as sent after Telegram took it. It must
+  name every deadline on each of its last three mornings, also when a reading failed. A list
+  always says when xSiTe was last read, and that email and lectures are not included.
+- The Telegram bot has the commands `/todo`, `/files`, `/xsite` and `/clear`, and takes plain words to find a file. Their names and
   button prefixes are also listed in `../deploy/router/router.js`: change both together.
 - Do not assume xSiTe behaves like RBS. Check first. Report incomplete results as incomplete.
 

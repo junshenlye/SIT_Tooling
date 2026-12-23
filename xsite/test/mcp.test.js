@@ -1,6 +1,6 @@
 // The real server over stdio, with a made-up snapshot and no saved session, so nothing reaches SIT.
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,8 +45,10 @@ test('offers no way to sign in or post', async () => {
   const names = tools.map(tool => tool.name).sort();
   assert.deepEqual(names, ['xsite_download', 'xsite_exam_hints', 'xsite_forum_activity',
     'xsite_forums', 'xsite_health', 'xsite_module', 'xsite_overview', 'xsite_pin_file', 'xsite_read_file', 'xsite_refresh', 'xsite_search', 'xsite_status',
-    'xsite_tasks', 'xsite_thread']);
-  assert.ok(!names.some(name => /login|sign|code|post|send/.test(name)));
+    'xsite_task_save', 'xsite_tasks', 'xsite_thread']);
+  assert.ok(!names.some(name => /login|sign|code|post|send|tick|done|delete|remove|hide/.test(name)));
+  const { inputSchema } = tools.find(tool => tool.name === 'xsite_task_save');
+  assert.deepEqual(Object.keys(inputSchema.properties).sort(), ['due', 'id', 'link', 'module', 'needs', 'quote', 'separate', 'source', 'time', 'title']);
 });
 
 test('reads the snapshot and lists downloaded files', async () => {
@@ -54,6 +56,17 @@ test('reads the snapshot and lists downloaded files', async () => {
   const { text } = await call('xsite_module', { module: 'networks' });
   assert.match(text, /# Networks_1[\s\S]*Week 1\.pdf/);
   assert.doesNotMatch(text, /saved\.json/);
+});
+
+test('saves a task only with a real quote', async () => {
+  const input = { module: 'networks', title: 'Lab test', due: '2030-10-07', source: 'Lab test', quote: 'The lab test is on 7 Oct 2030.' };
+  assert.match((await call('xsite_task_save', input)).text, /NO_SUCH_SOURCE/);
+  const path = join(directory, 'Networks_1', 'data.json');
+  const data = JSON.parse(await readFile(path, 'utf8'));
+  data.sections.announcements.items = [{ id: 1, title: 'Lab test', body: input.quote, posted: '2026-12-01T00:00:00Z' }];
+  await writeFile(path, JSON.stringify(data));
+  assert.match((await call('xsite_task_save', input)).text, /"state":"saved","id":"t1"/);
+  assert.match((await call('xsite_tasks', { module: 'networks' })).text, /Lab test \(Networks, saved as t1/);
 });
 
 test('asks which module when several match', async () => {

@@ -188,7 +188,8 @@ test('only work that is still open is listed, back to a week ago', async () => {
   await writeFile(join(root, 'Maths_1', 'data.json'), JSON.stringify({ id: 1, name: 'Maths', taken: now,
     sections: { assignments: { items }, quizzes: { items: [] }, due: { items: [] } } }));
   const text = await tasks(root, now);
-  assert.deepEqual(items.map(item => item.title).filter(title => text.includes(title)), ['Open', 'Just missed']);
+  assert.deepEqual(items.map(item => item.title).filter(title => text.includes(title)), ['Open', 'Just missed', 'No date']);
+  assert.match(text, /## No date on xSiTe\n\n.*No date/);
 });
 
 test('a double tap does the work once', async () => {
