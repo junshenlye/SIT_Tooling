@@ -5,10 +5,11 @@ import { describe } from '../core/catalog.js';
 import { SNAPSHOT_DIR, XsiteError } from '../core/config.js';
 import { filePath, listFiles, readText } from '../core/files.js';
 import { index } from '../core/forums.js';
-import { findModule, readModule, readOverview, readThread } from '../core/library.js';
+import { findModule, readBrief, readOverview, readThread } from '../core/library.js';
 import { isCurrent } from '../core/modules.js';
 import { evict, evictedId, keepDays, used } from '../core/retention.js';
 import * as session from '../core/session.js';
+import { hints, search } from '../core/search.js';
 import { createShelf } from '../core/shelf.js';
 import { folderFor } from '../core/snapshot.js';
 
@@ -122,15 +123,14 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
     overview: () => readOverview(root),
     tasks: () => tasks(root, now()),
     activity: () => activity(root),
-    async module({ module }) {
-      const { summary, files } = await readModule(module, root);
-      const names = files.map(file => file.slice(file.lastIndexOf('/') + 1));
-      return `${summary}\n## Downloaded files\n\n${names.join('\n') || 'None.'}\n`;
-    },
+    module: ({ module, part, offset = 0 }) =>
+      readBrief(String(module ?? ''), part, Math.max(0, Number(offset) || 0), root),
+    search: input => search(input, root),
+    hints: ({ module }) => hints({ module: String(module ?? '') }, root),
     files: async ({ module }) => listFiles(await moduleFolder(module)),
-    async read({ module, file, offset = 0 }) {
+    async read({ module, file, offset = 0, pages }) {
       const { folder, name } = await available(module, file);
-      return readText(folder, name, Math.max(0, Number(offset) || 0));
+      return readText(folder, name, Math.max(0, Number(offset) || 0), pages);
     },
     thread: ({ module, thread }) => readThread(module, thread, root),
     // What /files shows. `module` in each answer is the folder name, which names one module exactly.

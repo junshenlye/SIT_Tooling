@@ -15,6 +15,9 @@ before(async () => {
   for (const name of ['Networks_1', 'Network-Security_2']) {
     await mkdir(join(directory, name, 'files'), { recursive: true });
     await writeFile(join(directory, name, 'summary.md'), `# ${name}\n`);
+    await writeFile(join(directory, name, 'data.json'), JSON.stringify({ name, taken: '2026-12-01T00:00:00Z',
+      sections: Object.fromEntries(['grades', 'assignments', 'quizzes', 'due', 'announcements', 'content']
+        .map(section => [section, { state: 'ok', items: [] }])) }));
   }
   await writeFile(join(directory, 'Networks_1', 'files', 'Week 1.pdf'), 'x');
   await writeFile(join(directory, 'Networks_1', 'files', '.saved.json'), '{}');
@@ -40,8 +43,8 @@ const call = async (name, args = {}) => {
 test('offers no way to sign in or post', async () => {
   const { tools } = await client.listTools();
   const names = tools.map(tool => tool.name).sort();
-  assert.deepEqual(names, ['xsite_download', 'xsite_forum_activity',
-    'xsite_forums', 'xsite_module', 'xsite_overview', 'xsite_pin_file', 'xsite_read_file', 'xsite_refresh', 'xsite_status',
+  assert.deepEqual(names, ['xsite_download', 'xsite_exam_hints', 'xsite_forum_activity',
+    'xsite_forums', 'xsite_module', 'xsite_overview', 'xsite_pin_file', 'xsite_read_file', 'xsite_refresh', 'xsite_search', 'xsite_status',
     'xsite_tasks', 'xsite_thread']);
   assert.ok(!names.some(name => /login|sign|code|post|send/.test(name)));
 });

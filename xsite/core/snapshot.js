@@ -53,11 +53,15 @@ export function changes(module, previous) {
   return found;
 }
 
+export const noteOn = ({ state }) => NOTES[state] ? `_${NOTES[state]}_\n\n` : '';
+
+export function section(name, { state, items }) {
+  const body = items.map(SHOW[name]).join('\n') || (state === 'ok' ? 'None.' : '');
+  return `\n## ${LABELS[name]}\n\n${noteOn({ state })}${body}\n`;
+}
+
 const summary = (module, taken) => `# ${line(module.name)}\n\nTaken ${when(taken)}.\n` +
-  Object.entries(module.sections).map(([name, { state, items }]) => {
-    const body = items.map(SHOW[name]).join('\n') || (state === 'ok' ? 'None.' : '');
-    return `\n## ${LABELS[name]}\n\n${NOTES[state] ? `_${NOTES[state]}_\n\n` : ''}${body}\n`;
-  }).join('');
+  Object.entries(module.sections).map(([name, found]) => section(name, found)).join('');
 
 function upcoming(modules, now) {
   const seen = new Map();
