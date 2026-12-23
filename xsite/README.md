@@ -156,6 +156,7 @@ Then ask in plain words: *"What did I miss on the forums?"*, *"Get the INF1001 l
 | `xsite_exam_hints` | Sentences about what is tested, the format, marks and hints, with sources | no |
 | `xsite_overview` | Reads the last snapshot | no |
 | `xsite_tasks` | What there is to do, see [What there is to do](#what-there-is-to-do) | no |
+| `xsite_task_save` | Writes down work or a requirement, with a quote | no |
 | `xsite_module` | One module in brief, or one of its lists in full with `part` | no |
 | `xsite_health` | The last checkup: what works, and what does not | no |
 | `xsite_read_file` | The text of a file, some `pages`, or an `outline` of them | only if the file is not here |
@@ -183,6 +184,11 @@ xSiTe gives a due date to only part of the work. `xsite_tasks` lists three kinds
 - what it lists without one: practice quizzes and work that has a mark are only counted
 - **dates found in text, not checked**: sentences in announcements and files with a day ahead and a word such as "quiz" or
   "due", on a day where xSiTe lists nothing for that module. A year that is not written and not certain is called assumed.
+
+Claude can write one down with `xsite_task_save`, with what it needs, such as "Length: 800 words". The server keeps it only if
+every quote is really in the announcement, instructions or file that is named, and the day, with its weekday, can be read from
+the quote. If the source changes later, the list says so. A correction shows the earlier day too. Claude cannot tick off, hide
+or remove anything. The items are in `snapshot/.todo.json`.
 
 If a text says that a listed day was moved or cancelled, that is shown with it. The dates are picked by wording, so some are
 missed. Email, lectures and forum posts are not included.

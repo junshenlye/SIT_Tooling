@@ -3,12 +3,13 @@ import { readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { trimesters } from './catalog.js';
 import { SNAPSHOT_DIR, XsiteError } from './config.js';
-import { dayOf, deadlines, excerpt, showDay } from './dates.js';
+import { dayOf, deadlines, excerpt, showDay, topics } from './dates.js';
 import { threads } from './forums.js';
 import { findModule } from './library.js';
 import { shortNames } from './search.js';
-import { sourceName, sourcesOf } from './sources.js';
+import { holding, sourceName, sourcesOf } from './sources.js';
 import { line, readJson, when } from './text.js';
+import { daysOf, dueText, fold, linkedTo, listed, loadTodo, momentOf, quotedText } from './todo.js';
 
 const DAY = 86_400_000;
 
@@ -26,28 +27,34 @@ async function modules(root, file) {
 
 const FEW = 8; // How many dates found in texts a short answer shows.
 const PRACTICE = /\b(practi[cs]e|mock|trial|ungraded|self[- ]?(assessment|test|check))\b/i;
-const fold = value => line(value).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const takenAt = data => new Date(data.taken).getTime() || 0;
-const time = at => when(at).slice(-5);
-// Due at midnight is due the night before.
-export const dueText = at => `${when(at)}${time(at) === '00:00' ? ` (the night of ${showDay(dayOf(at - 1))})` : ''}`;
-export const daysOf = at => time(at) === '00:00' ? [dayOf(at), dayOf(at - 1)] : [dayOf(at)];
 
-// Everything xSiTe lists as work in one module, finished or not, each thing once.
-function listed(folder, data) {
-  const { assignments, quizzes, due } = data.sections;
-  const found = new Map();
-  for (const [kind, section] of [['assignment', assignments], ['quiz', quizzes], ['item', due]]) {
-    for (const item of section?.items ?? []) {
-      const key = `${line(item.title)} ${item.due}`;
-      const finished = Boolean(item.done || item.submitted);
-      // xSiTe can give one thing in two lists: finished in one is finished.
-      if (found.has(key)) found.get(key).finished ||= finished;
-      else found.set(key, { key: `${basename(folder)} ${kind} ${item.id} ${item.due ?? ''}`, kind, id: item.id, title: line(item.title),
-        at: Date.parse(item.due) || null, finished, notes: [] });
-    }
+// One saved item as it is listed. When it is linked to something that xSiTe lists, xSiTe's date counts.
+function joined(saved, items, place, sources, now) {
+  const own = linkedTo(items, saved.link);
+  const quoted = momentOf(saved);
+  const notes = [];
+  for (const { title, due, time } of saved.history.slice(0, 5)) {
+    notes.push([...(due !== saved.due || time !== saved.time ? [quotedText({ due, time })] : []), ...(title !== saved.title ? [`"${title}"`] : [])].join(', '));
   }
-  return [...found.values()];
+  const earlier = notes.filter(Boolean).join('; ');
+  notes.length = 0;
+  if (earlier) notes.push(`earlier: ${earlier}`);
+  if (own?.at && quoted && !daysOf(own.at).includes(saved.due)) notes.push(`the quote says ${quotedText(saved)}; the date shown is from xSiTe`);
+  if (saved.link && !own) notes.push(`xSiTe no longer lists "${saved.link.title}"`);
+  const titles = [saved, ...saved.history].map(({ title }) => fold(title));
+  const alike = own && titles.every(title => title.includes(fold(own.title)) || fold(own.title).includes(title));
+  if (own?.finished && !alike) notes.push(`xSiTe says "${own.title}" was handed in; tick this off if it is done too`);
+  if ([saved, ...saved.needs].some(({ quote }) => !holding(sources, saved.source, quote))) notes.push('source changed, check again');
+
+  const at = own?.at ?? quoted;
+  // Placed by the first of its days that is still ahead, so that a correction or a link cannot move it out of sight.
+  const known = [at, quoted, ...saved.history.map(momentOf)].filter(Boolean);
+  const ahead = known.filter(day => day >= now);
+  return { own, days: [...own?.at ? daysOf(own.at) : [], ...[saved, ...saved.history].map(({ due }) => due).filter(Boolean)],
+    finished: Boolean(own?.finished && alike), entry: { ...place, key: saved.id, id: saved.id, saved: true, kind: own?.kind ?? 'saved', title: saved.title,
+      at: known.length ? Math.min(...ahead.length ? ahead : [at ?? Math.max(...known)]) : null, date: own?.at ? dueText(own.at) : saved.due ? quotedText(saved) : 'No date',
+      source: saved.source, needs: saved.needs, notes } };
 }
 
 // Everything to do, from what is on the disk. `module` is part of one module's name.
@@ -63,7 +70,12 @@ export async function agenda(root = SNAPSHOT_DIR, now = Date.now(), { module } =
     .filter(({ data }) => data?.sections);
   const taken = read.length ? Math.max(...read.map(({ data }) => takenAt(data))) : null;
   const today = dayOf(now);
-  const result = { taken, gaps: [], tasks: [], undated: [], dates: [], leftovers: 0 };
+  const result = { taken, gaps: [], tasks: [], undated: [], dates: [], ticked: [], leftovers: 0 };
+  const todo = await loadTodo(root).catch(error => {
+    if (error.code !== 'BAD_TODO') throw error;
+    result.damaged = true;
+    return { items: [], ticked: {} };
+  });
 
   const lists = new Map(read.map(({ folder, data }) => [folder, listed(folder, data)]));
   const codeOf = folder => /^[A-Z]{2,4}\d{4}[A-Z]?\b/.exec(basename(folder))?.[0];
@@ -71,44 +83,64 @@ export async function agenda(root = SNAPSHOT_DIR, now = Date.now(), { module } =
   for (const { folder, data } of read.filter(entry => !only || entry.folder === only)) {
     const place = { folder: basename(folder), module: line(data.name), short: names.get(folder).replace(/ (AY)?\d{4}( \d{2,4})?( T\d)?$/, '') };
     const items = lists.get(folder);
-    result.tasks.push(...items.filter(item => item.at && !item.finished).map(item => Object.assign(item, place)));
-    if (takenAt(data) !== taken) continue; // A closed module keeps its last reading.
+    const fresh = takenAt(data) === taken; // A closed module keeps its last reading.
+    const mine = todo.items.filter(item => item.folder === place.folder);
+    const sources = fresh || mine.length ? await sourcesOf(folder, data) : [];
+    // One module can have two sites, such as one for each class. What either lists is listed.
+    const sites = read.filter(other => other.folder === folder || (codeOf(folder) && codeOf(other.folder) === codeOf(folder)));
+    const known = sites.flatMap(other => lists.get(other.folder)).filter(item => item.at).map(item => ({ days: daysOf(item.at), entry: item }));
+    const replaced = new Set();
+    for (const saved of mine) {
+      const { own, days, finished, entry } = joined(saved, items, place, sources, now);
+      if (own) replaced.add(own);
+      known.push({ days, entry, about: topics(`${saved.title} ${saved.quote}`) });
+      if (saved.done) result.ticked.push({ ...place, key: saved.id, title: saved.title, at: saved.done });
+      else if (!finished) (entry.at ? result.tasks : result.undated).push({ ...entry, why: '' });
+    }
+    const open = items.filter(item => !item.finished && !replaced.has(item) && !todo.ticked[item.key]);
+    result.tasks.push(...open.filter(item => item.at).map(item => Object.assign(item, place, { date: dueText(item.at) })));
+    if (fresh) mentioned(sources, known, place, today, result);
+    if (!fresh) continue;
     for (const [name, { state }] of Object.entries(data.sections)) {
       if (['failed', 'stale'].includes(state) && name !== 'grades' && name !== 'content') result.gaps.push(`${place.short} ${name}`);
     }
     const marks = (data.sections.grades?.items ?? []).filter(item => line(item.grade)).map(item => fold(item.title));
-    for (const item of items.filter(item => !item.at && !item.finished)) {
+    for (const item of open.filter(item => !item.at)) {
       const title = fold(item.title);
       result.undated.push({ ...item, ...place, why: !terms.get(place.folder).current ? 'other' : PRACTICE.test(item.title) ? 'practice' :
         title.length > 4 && marks.some(mark => mark.includes(title)) ? 'marked' : '' });
     }
-    // One module can have two sites, such as one for each class. What either lists is listed.
-    const sites = read.filter(other => other.folder === folder || (codeOf(folder) && codeOf(other.folder) === codeOf(folder)));
-    mentioned(await sourcesOf(folder, data), sites.flatMap(other => lists.get(other.folder)), place, today, result);
+  }
+  // Written down for a module that is gone or cannot be read: still work.
+  for (const saved of todo.items.filter(item => !item.done && !only && !read.some(({ folder }) => basename(folder) === item.folder))) {
+    const { entry } = joined(saved, [], { folder: saved.folder, module: saved.folder, short: saved.folder }, [], now);
+    (entry.at ? result.tasks : result.undated).push({ ...entry, why: '' });
   }
   const first = (a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0;
   result.tasks.sort((a, b) => a.at - b.at);
   result.dates.sort(first);
+  if (!only) for (const [key, entry] of Object.entries(todo.ticked)) result.ticked.push({ key, ...entry });
+  result.ticked.sort((a, b) => b.at - a.at);
   return result;
 }
 
 // Dates in the texts of one module that nothing lists yet, one entry for a day with every place that says it. A text
 // that says a listed day was moved or cancelled becomes a note on what is listed.
-function mentioned(sources, items, place, today, result) {
+function mentioned(sources, known, place, today, result) {
   const covered = new Map();
-  for (const item of items.filter(item => item.at)) {
-    for (const day of daysOf(item.at)) covered.set(day, [...covered.get(day) ?? [], item]);
-  }
+  for (const item of known) for (const day of item.days) covered.set(day, [...covered.get(day) ?? [], item]);
+  // A saved report does not cover the quiz of the same day, so saving something cannot hide something else.
+  const covers = ({ about }, text) => !about || topics(text).isSubsetOf(about);
   const days = new Map();
   for (const source of sources.filter(({ kind }) => kind !== 'assignment')) {
     for (const date of deadlines(source.text, source.about, source.kind === 'announcement' ? source.title : '')) {
       if (date.lastYear) result.leftovers += 1;
       if (date.lastYear || (date.end ?? date.day) < today) continue;
-      const known = [date.day, date.end].flatMap(day => covered.get(day) ?? []);
+      const there = [date.day, date.end].flatMap(day => covered.get(day) ?? []).filter(item => covers(item, date.text)).map(({ entry }) => entry);
       const mention = { ...place, ...date, kind: source.kind, posted: source.posted ?? 0, source: sourceName(source) };
-      if (known.length) {
+      if (there.length) {
         const note = `may have changed: "${date.text}" (${mention.source})`;
-        if (date.cancel || date.old) for (const item of known) if (!item.notes.includes(note)) item.notes.push(note);
+        if (date.cancel || date.old) for (const item of there) if (!item.notes.includes(note)) item.notes.push(note);
       } else if (!date.old) days.set(date.day, [...days.get(date.day) ?? [], mention]);
     }
   }
@@ -124,24 +156,31 @@ export const NOT_INCLUDED = 'Email and lectures are not included.';
 const doubts = date => [!date.sure && !date.wrong && 'year assumed', date.wrong && 'the weekday does not fit', date.cancel && 'may be cancelled or moved']
   .filter(Boolean).join(', ');
 const span = ({ day, end }) => `${showDay(day)}${end ? ` to ${showDay(end)}` : ''}`;
+export const needsText = ({ needs }) => needs.map(({ what, value }) => `${what}: ${value}`).join('; ');
 const count = list => [...Map.groupBy(list, entry => entry.short)].map(([name, all]) => `${name}: ${all.length}`).join(', ');
 
 // The same as text for a model: short, or everything about one module.
 export async function tasks(root = SNAPSHOT_DIR, now = Date.now(), { module } = {}) {
-  const { taken, gaps, tasks: list, undated, dates, leftovers } = await agenda(root, now, { module });
-  const row = task => [`- ${dueText(task.at)}: ${task.title} (${task.module}, ${task.kind})`, ...task.notes].join('\n  ');
+  const { taken, gaps, tasks: list, undated, dates, leftovers, damaged } = await agenda(root, now, { module });
+  const kindOf = task => task.saved ? `saved as ${task.id}, from ${sourceName(task.source)}` : task.kind;
+  const under = task => [...(task.needs?.length ? [`needs: ${needsText(task)}`] : []), ...task.notes].map(note => `\n  ${note}`).join('');
+  const row = task => `- ${task.date}: ${task.title} (${task.module}, ${kindOf(task)})${under(task)}`;
   const ahead = list.filter(task => task.at >= now);
   const far = module ? [] : ahead.filter(task => task.at >= now + 60 * DAY);
-  const late = list.filter(task => task.at < now && task.at >= now - 7 * DAY);
+  // Saved items never drop out by themselves.
+  const over = list.filter(task => task.at < now - 7 * DAY && task.saved);
+  const late = [...(module ? over : []), ...list.filter(task => task.at < now && task.at >= now - 7 * DAY)];
 
-  const open = undated.filter(item => !item.why);
+  const saved = undated.filter(item => item.saved).map(item => `- ${item.short}: ${item.title} (${kindOf(item)})${under(item)}`);
+  const listedOnly = undated.filter(item => !item.saved);
+  const open = listedOnly.filter(item => !item.why);
   const rest = [['practice', 'for practice'], ['marked', 'with a mark already'], ['other', 'in modules outside this trimester']]
-    .map(([why, words]) => [undated.filter(item => item.why === why).length, words]).filter(([many]) => many).map(entry => entry.join(' '));
+    .map(([why, words]) => [listedOnly.filter(item => item.why === why).length, words]).filter(([many]) => many).map(entry => entry.join(' '));
   const WHY = { practice: ' (practice)', marked: ' (has a mark)' };
-  const loose = module ? undated.map(item => `- ${item.title}${WHY[item.why] ?? ''}`) : [
+  const loose = [...saved, ...module ? listedOnly.map(item => `- ${item.title}${WHY[item.why] ?? ''}`) : [
     ...[...Map.groupBy(open, item => item.short)].map(([name, all]) => `- ${name} (${all.length}): ` +
       all.slice(0, 5).map(item => excerpt(item.title, 0, 80)).join(', ') + (all.length > 5 ? ` and ${all.length - 5} more` : '')),
-    ...(rest.length ? [`Not listed here: ${rest.join(', ')}.`] : [])];
+    ...(rest.length ? [`Not listed here: ${rest.join(', ')}.`] : [])]];
 
   const mention = date => `- ${span(date)}: "${date.text}" (${date.short}, ${date.source})${doubts(date) && ` [${doubts(date)}]`}`;
   const found = module ? dates.flatMap(date => date.mentions).map(mention) : dates.slice(0, FEW).map(date => mention(date) +
@@ -150,12 +189,14 @@ export async function tasks(root = SNAPSHOT_DIR, now = Date.now(), { module } = 
   return [
     `# Tasks, from the snapshot of ${taken ? when(taken) : 'no module'}`,
     `${NOT_INCLUDED}${gaps.length ? ` Could not be read last time: ${gaps.join(', ')}.` : ''}`,
+    ...(damaged ? ['The list of saved items cannot be read, so they are missing here: tell the user.'] : []),
     '## Coming up', ahead.slice(0, ahead.length - far.length).map(row).join('\n') || 'Nothing in the next 60 days.',
     ...(far.length ? [`Later: ${far.length} more, the first on ${when(far[0].at)} (${far[0].title}).`] : []),
     'xSiTe does not say whether a quiz was done.',
-    ...(late.length ? ['## Past due in the last week (check whether they were done)', late.map(row).join('\n')] : []),
+    ...(late.length ? [`## Past due ${module ? '' : 'in the last week '}(check whether they were done)`, late.map(row).join('\n')] : []),
+    ...(over.length && !module ? [`${over.length} saved item${over.length > 1 ? 's are' : ' is'} over a week past due and not ticked off: ask with \`module\` (${count(over)}).`] : []),
     ...(loose.length ? ['## No date on xSiTe', loose.join('\n')] : []),
-    ...(found.length ? ['## Dates found in text, not checked', 'xSiTe lists nothing on these days. Read the source before relying on one.', found.join('\n'),
+    ...(found.length ? ['## Dates found in text, not checked', 'Nothing is listed on these days. Read the source before relying on one, then keep it with xsite_task_save.', found.join('\n'),
       ...(more ? [`${more} more, until ${showDay(dates.at(-1).day)}: ask with \`module\` (${count(dates)}).`] : [])] : []),
     ...(module && leftovers ? [`${leftovers} dates in files were left out: their weekday fits last year.`] : []),
   ].join('\n\n') + '\n';

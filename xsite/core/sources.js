@@ -30,3 +30,15 @@ export async function sourcesOf(folder, data) {
 }
 
 export const sourceName = ({ kind, title, page }) => `${kind} "${title}"${page ? `, ${page}` : ''}`;
+
+// White space is left out: the text of a PDF breaks its lines anywhere. Curly quotes and long dashes count as plain ones.
+export const squash = text => String(text ?? '').normalize('NFKC').replace(/[\s\u200b-\u200d\ufeff\u00ad]+/g, '')
+  .replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[‐‑–—]/g, '-');
+
+// The part of one thing (the page of a file) that holds the quote, or null. A quote may run on to the next page.
+export function holding(sources, { kind, id, title }, quote) {
+  const parts = sources.filter(source => source.kind === kind && (id === null ? source.title === title : String(source.id) === String(id)));
+  const wanted = squash(quote);
+  return parts.find(({ text }) => squash(text).includes(wanted)) ??
+    parts.find((part, i) => i + 1 < parts.length && squash(part.text + parts[i + 1].text).includes(wanted)) ?? null;
+}

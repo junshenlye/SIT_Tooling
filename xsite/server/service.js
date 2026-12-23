@@ -16,6 +16,7 @@ import { hints, search } from '../core/search.js';
 import { trimesters } from '../core/catalog.js';
 import { createShelf } from '../core/shelf.js';
 import { folderFor } from '../core/snapshot.js';
+import { createTodo } from '../core/todo.js';
 
 const CODE_WAIT = 3 * 60_000;
 const SEND_LIMIT = 48 * 1024 * 1024; // Telegram refuses bigger documents from a bot.
@@ -23,6 +24,7 @@ const SEND_LIMIT = 48 * 1024 * 1024; // Telegram refuses bigger documents from a
 export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date.now, patience = 45_000, auto, days = keepDays() } = {}) {
   const shelf = createShelf(root, now);
   const searches = createSearchLog(root, now);
+  const todo = createTodo(root, now);
   // One browser at a time: two would write the saved session and the snapshot over each other.
   let queue = Promise.resolve();
   const inTurn = task => {
@@ -243,6 +245,8 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
     // Reading what is already on disk.
     overview: () => dated(readOverview(root)),
     tasks: ({ module } = {}) => dated(tasks(root, now(), { ...(module && { module: String(module) }) })),
+    // Writes down work with a quote for each claim. It can add and correct, never tick off or remove.
+    save: input => todo.save(input),
     activity: () => dated(activity(root, now())),
     module: ({ module, part, offset = 0 }) =>
       dated(readBrief(String(module ?? ''), part, Math.max(0, Number(offset) || 0), root)),

@@ -144,6 +144,8 @@ const ENDS = new RegExp(`(?<=[.!?])(?<!\\b(?:${MONTHS.join('|')}|sept|no|approx|
 export const sentences = text => String(text ?? '').split(ENDS).map(line).filter(Boolean);
 
 const WORK = /\b(due|deadlines?|submi(t|ts|tted|tting|ssions?)|quiz(zes)?|tests?|exams?|examinations?|assessments?|assignments?|presentations?|projects?|reports?|hand(ed)?[- ]in|clos(es|ing) (on|date)|mid-?terms?|practicals?|viva|cut-?off)\b/i;
+// The kinds of work a text speaks of, to tell the quiz on a day from the report on the same day.
+export const topics = text => new Set(String(text).toLowerCase().match(/quiz|\btest|exam|assess|assignment|presentation|project|report|proposal|tutorial|\blab|essay|viva|practical|survey|evaluation/g) ?? []);
 const TEST = /\b(quiz(zes)?|tests?|exams?|assessments?|presentations?|viva)\b/i;
 const BY = /\b(by|before|until|no later than|latest)\W*(\w+\W+)?$/i;
 const CANCEL = /\b(cancel+ed|cancellation|postponed|rescheduled|called off|brought forward)\b|\b(quiz|test|exam|assessment|deadline|presentation|submission)s?\b[^.]{0,60}\b(moved|shifted|changed|extended|will not (be|take))\b|\b(no|not (be )?(any|a)) (more )?(quiz|test|exam|assessment|submission)/i;
