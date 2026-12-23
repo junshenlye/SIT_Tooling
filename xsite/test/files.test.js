@@ -109,7 +109,7 @@ test('/files reaches a file in three taps, without typing a name', async () => {
   const chat = { id: 1, type: 'private' };
   const tap = async label => {
     const all = sent.at(-1).reply_markup.inline_keyboard.flat();
-    const found = all.find(entry => entry.text.startsWith(label));
+    const found = all.find(entry => entry.text.replace(/^\d+\. /, '').startsWith(label));
     assert.ok(found, `${label} not in: ${all.map(entry => entry.text).join(' | ')}`);
     assert.ok(Buffer.byteLength(found.callback_data) <= 64);
     await bot.handle({ callback_query: { id: 'q', data: found.callback_data, from: { id: 1 },
@@ -140,7 +140,7 @@ test('a long category is split into pages', async () => {
     telegram: async (method, body) => { if (method !== 'answerCallbackQuery') sent.push(body); } });
   const chat = { id: 1, type: 'private' };
   const press = label => bot.handle({ callback_query: { id: 'q', from: { id: 1 }, message: { chat, message_id: 5 },
-    data: sent.at(-1).reply_markup.inline_keyboard.flat().find(entry => entry.text.startsWith(label)).callback_data } });
+    data: sent.at(-1).reply_markup.inline_keyboard.flat().find(entry => entry.text.replace(/^\d+\. /, '').startsWith(label)).callback_data } });
   await bot.handle({ message: { text: '/files', chat, from: { id: 1 }, message_id: 2 } });
   await press('Programming');
   await press('Lectures');

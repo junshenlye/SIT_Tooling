@@ -4,7 +4,8 @@ import { basename } from 'node:path';
 import { activity, tasks } from '../core/agenda.js';
 import { SNAPSHOT_DIR, XsiteError } from '../core/config.js';
 import { filePath, listFiles, outline, readText } from '../core/files.js';
-import { fileTitles, findFiles } from '../core/find.js';
+import { countedIn, fileTitles, findFiles, numbersIn, rankFiles } from '../core/find.js';
+import { PAGE, checkFinding, createSearchLog } from '../core/finding.js';
 import { index } from '../core/forums.js';
 import { checkup, failedRefresh, healthReport, markTold, prepare, staleness } from '../core/health.js';
 import { findModule, readBrief, readOverview, readThread } from '../core/library.js';
@@ -12,6 +13,7 @@ import { isCurrent } from '../core/modules.js';
 import { evict, evictedId, keepDays, used } from '../core/retention.js';
 import * as session from '../core/session.js';
 import { hints, search } from '../core/search.js';
+import { trimesters } from '../core/catalog.js';
 import { createShelf } from '../core/shelf.js';
 import { folderFor } from '../core/snapshot.js';
 
@@ -20,6 +22,7 @@ const SEND_LIMIT = 48 * 1024 * 1024; // Telegram refuses bigger documents from a
 
 export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date.now, patience = 45_000, auto, days = keepDays() } = {}) {
   const shelf = createShelf(root, now);
+  const searches = createSearchLog(root, now);
   // One browser at a time: two would write the saved session and the snapshot over each other.
   let queue = Promise.resolve();
   const inTurn = task => {
@@ -129,7 +132,9 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
       const { failed } = await signedIn(() => xsite.allForums({ snapshotDir: root }));
       const downloads = await signedIn(() => xsite.download({ snapshotDir: root }));
       const prepared = await signedIn(() => gather(downloads));
-      const { problems, fresh } = await checkup({ root, modules: taken?.modules, downloads, failedForums: failed, prepared, now: now() });
+      const { problems, fresh } = await checkup({ root, modules: taken?.modules, downloads, failedForums: failed, prepared, now: now(),
+        // The files were read, so a failure here is only a lost measurement.
+        finding: await tryFinding().catch(error => { console.error(`Search was not tried: ${error.message}`); }) });
       // Files that stay a day longer are no reason to call the reading failed.
       if (days) await clearOldFiles().catch(error => console.error(`Old files were not cleared: ${error.message}`));
       return { at: now(), problems, fresh };
@@ -175,7 +180,56 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
   const moduleFolder = module => findModule(String(module ?? ''), root);
   const folders = async () => (await readdir(root, { withFileTypes: true }).catch(() => []))
     .filter(entry => entry.isDirectory()).map(entry => entry.name);
+  // The modules to look in first: the favourites. With none in the newest trimester, also everything of that trimester,
+  // so that favourites of a trimester that is over never hide the new one.
+  const focusOf = (terms, favourites) => {
+    const chosen = favourites.filter(folder => terms.has(folder));
+    const current = [...terms.keys()].filter(folder => terms.get(folder).current);
+    return new Set(chosen.some(folder => terms.get(folder).current) ? chosen : [...chosen, ...current]);
+  };
+  // An older module says from when it is.
+  const named = (folder, terms) => {
+    const { current, term } = terms.get(folder) ?? { current: true };
+    return `${label(folder)}${!current && term ? ` (${term})` : ''}`;
+  };
   const label = folder => folder.replace(/_\d+$/, '').replaceAll('-', ' ').replace(/ (AY)?\d{4}( \d{2,4})?( T\d)?$/, '').trim();
+
+  // Every file that is here, by module. Only modules with files count, so a trimester starts with its first files.
+  async function library() {
+    const all = await Promise.all((await folders()).map(async folder =>
+      [folder, (await fileTitles(`${root}/${folder}`)).filter(file => file.name)]));
+    const files = new Map(all.filter(([, list]) => list.length));
+    const terms = trimesters([...files.keys()]);
+    const { saved, recent, favourites } = await shelf.load();
+    return { files, terms, focus: focusOf(terms, favourites), saved, recent, favourites };
+  }
+  // The files that fit, best first, in every module or in one.
+  function rank({ files, terms }, query, only) {
+    const found = [...files].filter(([folder]) => !only || folder === only).flatMap(([folder, list]) =>
+      rankFiles(list, query, label(folder)).map(file => ({ module: folder, label: named(folder, terms), folder: file.section,
+        file: file.name, title: file.shown.title, byName: file.byName, score: file.score, loose: file.loose })));
+    const exact = found.filter(entry => !entry.loose);
+    return { loose: !exact.length, fitting: (exact.length ? exact : found).sort((a, b) => b.score - a.score)
+      .map(({ loose, ...entry }) => entry) };
+  }
+  // Nothing for "1103 week 6": the weeks that this one module does have, or null when the words fit several modules.
+  function missing(shown, query, only) {
+    const asked = countedIn(query);
+    if (!asked) return null;
+    const there = new Map();
+    for (const { module, title } of rank(shown, asked.without, only).fitting) {
+      for (const number of numbersIn(title, asked.unit)) there.set(module, (there.get(module) ?? new Set()).add(number));
+    }
+    if (there.size !== 1) return null;
+    const [[module, has]] = there;
+    return { unit: asked.unit, number: asked.number, has: [...has].sort((a, b) => a - b), module, label: named(module, shown.terms),
+      words: asked.without };
+  }
+  async function tryFinding() {
+    const shown = await library();
+    const files = [...shown.files].flatMap(([module, list]) => list.map(file => ({ module, file: file.name, title: file.shown.title })));
+    return checkFinding({ files, rank: (query, only) => rank(shown, query, only).fitting, log: searches, now: now() });
+  }
 
   return {
     // Reading what is already on disk.
@@ -191,19 +245,22 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
       if (Array.isArray(told)) await markTold(told.map(String), root);
       return healthReport(root, now());
     },
-    // Files from every module that match a person's words, for buttons on Telegram.
-    async find({ query }) {
-      const found = [];
-      for (const folder of await folders()) {
-        for (const { name, shown, score, loose } of await findFiles(`${root}/${folder}`, query, label(folder))) {
-          if (name) found.push({ module: folder, file: name, title: shown.title, score, loose });
-        }
+    // Files that match a person's words, for buttons on Telegram, and which modules they are in. With `module`, only
+    // there. Otherwise the modules in focus go first, and `elsewhere` counts the rest, which `all` includes.
+    async find({ query, module, from = 0, all = false }) {
+      const only = module && basename(await moduleFolder(module));
+      const shown = await library();
+      const { loose, fitting } = rank(shown, query, only);
+      const near = fitting.filter(entry => shown.focus.has(entry.module));
+      const best = only || all || !near.length ? fitting : near;
+      if (!best.length) await searches.nothing(String(query)).catch(() => {});
+      const modules = new Map();
+      for (const { module: folder, label: name } of best) {
+        modules.set(folder, { module: folder, label: name, count: (modules.get(folder)?.count ?? 0) + 1 });
       }
-      const exact = found.filter(entry => !entry.loose);
-      const best = (exact.length ? exact : found).sort((a, b) => b.score - a.score);
-      const many = new Set(best.map(entry => entry.module)).size > 1;
-      return { loose: !exact.length, total: best.length, files: best.slice(0, 8).map(({ module, file, title }) =>
-        ({ module, file, title: many ? `${/^[A-Z]{3}(\d{4})/.exec(module)?.[1] ?? label(module).split(' ').slice(0, 2).join(' ')} · ${title}` : title })) };
+      return { loose, total: best.length, elsewhere: fitting.length - best.length, modules: [...modules.values()],
+        files: best.slice(from, from + PAGE).map(({ score, ...entry }) => entry),
+        ...(!best.length && { missing: missing(shown, query, only) }) };
     },
     files: async ({ module }) => listFiles(await moduleFolder(module)),
     async read({ module, file, offset = 0, pages, outline: short }) {
@@ -225,19 +282,23 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
     thread: ({ module, thread }) => readThread(module, thread, root),
     // What /files shows. `module` in each answer is the folder name, which names one module exactly.
     async shelf() {
-      const all = await folders();
-      const listed = new Map(await Promise.all(all.map(async folder =>
-        [folder, new Map((await fileTitles(`${root}/${folder}`)).filter(file => file.name).map(file => [file.name, file.shown.title]))])));
-      const { saved, recent } = await shelf.load();
-      const show = entries => entries.filter(entry => listed.get(entry.folder)?.has(entry.name))
-        .map(entry => ({ module: entry.folder, file: entry.name, title: listed.get(entry.folder).get(entry.name) }));
+      const { files, terms, focus, saved, recent, favourites } = await library();
+      const liked = folder => favourites.includes(folder);
+      const show = entries => entries.flatMap(entry => {
+        const file = files.get(entry.folder)?.find(({ name }) => name === entry.name);
+        return file ? [{ module: entry.folder, file: entry.name, label: named(entry.folder, terms), folder: file.section, title: file.shown.title }] : [];
+      });
       return { saved: show(saved), recent: show(recent),
-        modules: all.filter(folder => listed.get(folder).size).sort()
-          .map(folder => ({ module: folder, label: label(folder), count: listed.get(folder).size })) };
+        modules: [...terms].sort(([a, one], [b, two]) => liked(b) - liked(a) || two.current - one.current || two.order - one.order || (a < b ? -1 : 1))
+          .map(([folder]) => ({ module: folder, label: named(folder, terms), favourite: liked(folder), focus: focus.has(folder), count: files.get(folder).length })) };
+    },
+    async favourite({ module, on = true }) {
+      await shelf.favourite(await moduleFolder(module), Boolean(on));
+      return { state: on ? 'added' : 'removed' };
     },
     async catalog({ module }) {
       const files = (await fileTitles(await moduleFolder(module))).filter(file => file.name);
-      return files.map(({ name, shown }) => ({ file: name, ...shown }))
+      return files.map(({ name, section, shown }) => ({ file: name, folder: section, ...shown }))
         .sort((a, b) => a.title.localeCompare(b.title, 'en', { numeric: true }));
     },
     // Keeps a file under Saved, fetching it first if it was cleared, or takes it off again.
@@ -252,8 +313,13 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
       await shelf.save(folder, name);
       return { state: 'saved', file: name };
     },
-    async file({ module, file }) {
-      const { name, path } = await available(module, file);
+    // `words`: what the owner typed to get here, which makes it a test for the next refresh.
+    async file({ module, file, words }) {
+      const { folder, name, path } = await available(module, file);
+      if (words) {
+        const place = rank(await library(), words, basename(folder)).fitting.findIndex(entry => entry.file === name);
+        if (place >= 0) await searches.found(String(words), basename(folder), name, place).catch(() => {});
+      }
       if ((await stat(path)).size > SEND_LIMIT) throw new XsiteError('TOO_LARGE', `${name} is too large to send.`);
       return { name, data: (await readFile(path)).toString('base64') };
     },

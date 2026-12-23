@@ -4,12 +4,13 @@ export const COMMANDS = [
   ['pool', 'Free pool tables'], ['tennis', 'Free tennis courts'], ['sports', 'All sports and recreation'],
   ['booking', 'My upcoming bookings'],
   ['files', 'xSiTe: your lecture notes, labs and briefs'], ['xsite', 'xSiTe: sign in or refresh'],
+  ['clear', 'Empty this chat'],
 ].map(([command, description]) => ({ command, description }));
 
-const XSITE_COMMANDS = new Set(['files', 'xsite']);
+const XSITE_COMMANDS = new Set(['files', 'xsite', 'clear']);
 const RBS_COMMANDS = new Set(['book', 'room', 'badminton', 'pool', 'tennis', 'sports', 'booking', 'bookings']);
 // Every other button belongs to the booking bot.
-const XSITE_BUTTONS = new Set(['refresh', 'signin', 'files', 'list', 'mod', 'cat', 'get', 'down']);
+const XSITE_BUTTONS = new Set(['refresh', 'signin', 'files', 'list', 'mod', 'cat', 'get', 'down', 'pick', 'older', 'hearts', 'heart']);
 
 export const HELP = ['Booking', ...COMMANDS.slice(0, 7).map(c => `/${c.command}  ${c.description}`), '', 'xSiTe',
   ...COMMANDS.slice(7).map(c => `/${c.command}  ${c.description.replace('xSiTe: ', '')}`),

@@ -1,4 +1,4 @@
-// The files kept close at hand: ones saved on purpose, and ones opened lately. One small file beside the modules.
+// The files kept close at hand: ones saved on purpose, and ones opened lately, and the owner's favourite modules. One small file beside the modules.
 import { readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { XsiteError } from './config.js';
@@ -10,10 +10,10 @@ export function createShelf(root, now = Date.now) {
   const file = join(root, '.shelf.json');
   const load = async () => {
     try {
-      const { saved = [], recent = [] } = JSON.parse(await readFile(file, 'utf8'));
-      return { saved, recent };
+      const { saved = [], recent = [], favourites = [] } = JSON.parse(await readFile(file, 'utf8'));
+      return { saved, recent, favourites };
     } catch (error) {
-      if (error.code === 'ENOENT') return { saved: [], recent: [] };
+      if (error.code === 'ENOENT') return { saved: [], recent: [], favourites: [] };
       // Not treated as empty: that would let the cleanup delete files that were saved on purpose.
       throw new XsiteError('BAD_SHELF', 'The list of saved files cannot be read.');
     }
@@ -39,6 +39,9 @@ export function createShelf(root, now = Date.now) {
     }),
     remove: (folder, name) => change(shelf => {
       shelf.saved = shelf.saved.filter(other(folder, name));
+    }),
+    favourite: (folder, on) => change(shelf => {
+      shelf.favourites = [...shelf.favourites.filter(name => name !== basename(folder)), ...(on ? [basename(folder)] : [])];
     }),
     opened: (folder, name) => change(shelf => {
       shelf.recent = [entry(folder, name), ...shelf.recent.filter(other(folder, name))].slice(0, RECENT);

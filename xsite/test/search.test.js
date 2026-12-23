@@ -166,3 +166,16 @@ test('kept text is not listed as a file', async () => {
   assert.ok((await readdir(join(folder, 'files'))).includes('.text'));
   assert.doesNotMatch(await readBrief('maths', undefined, 0, root), /\.text/);
 });
+
+test('the quote is the place where the words are together', async () => {
+  await module('Maths_1', { files: { 'notes.txt': `graph first ${'filler '.repeat(200)}a graph colouring proof ${'filler '.repeat(200)}colouring last` } });
+  assert.match(await search({ query: 'graph colouring' }, root), /a graph colouring proof/);
+});
+
+test('modules that share a code are told apart in the answers', async () => {
+  for (const name of ['UCS1001-Writing-BAC_1', 'UCS1001-Writing-S62_2', 'INF1104-Maths_3']) {
+    await module(name, { announcements: [news('Room', 'essay room')] });
+  }
+  const text = await search({ query: 'essay' }, root);
+  for (const label of ['UCS1001 Writing BAC |', 'UCS1001 Writing S62 |', 'INF1104 |']) assert.ok(text.includes(`- ${label}`), label);
+});

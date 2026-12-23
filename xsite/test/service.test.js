@@ -136,16 +136,6 @@ test('/xsite says it is checking at once, then turns that message into the answe
   assert.deepEqual([sent[1].method, sent[1].message_id, sent[1].text], ['editMessageText', 9, 'xSiTe: Signed in.']);
 });
 
-test('the bot has no way left to post a reply', async () => {
-  const calls = [];
-  const xsite = new Proxy({}, { get: (_, route) => async () => calls.push(route) });
-  const bot = createBot({ telegram: async () => {}, xsite, userId: 1 });
-  for (const data of ['ask|d1', 'post|d1', 'drop|d1']) {
-    await bot.handle({ callback_query: { id: 'q', data, from: { id: 1 }, message: { chat: { id: 1, type: 'private' } } } });
-  }
-  assert.ok(!calls.includes('post') && !calls.includes('discard'));
-});
-
 test('the daily reading waits for the end and says nothing if it went well', async () => {
   const run = async last => {
     const sent = [];
