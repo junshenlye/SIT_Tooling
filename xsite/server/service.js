@@ -15,6 +15,7 @@ import * as session from '../core/session.js';
 import { hints, search } from '../core/search.js';
 import { trimesters } from '../core/catalog.js';
 import { createShelf } from '../core/shelf.js';
+import { isTranscript } from '../core/transcript.js';
 import { folderFor } from '../core/snapshot.js';
 
 const CODE_WAIT = 3 * 60_000;
@@ -70,13 +71,18 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
     if (titled.length === 1 && !(await listFiles(folder)).some(name => name.toLowerCase() === asked)) {
       return filePath(folder, titled[0].name);
     }
+    let part; // "week 5 lecture" is a part of a transcript's name, but it can also mean the slides.
     try {
-      return await filePath(folder, file);
+      const found = await filePath(folder, file);
+      if (!isTranscript(found.name) || asked.includes('transcript') || asked === found.name.toLowerCase()) return found;
+      part = found;
+      throw new XsiteError('NO_SUCH_FILE', 'Not by its name alone.');
     } catch (error) {
       if (error.code !== 'NO_SUCH_FILE') throw error;
       const all = await findFiles(folder, file);
       const top = all.filter(entry => entry.score === all[0].score);
       const best = all.length === 1 || (top.length === 1 && top[0].sure) ? top : all; // Otherwise the caller chooses.
+      if (!best.length && part) return part;
       if (!best.length) throw error;
       if (best.length > 1) {
         throw new XsiteError('SEVERAL_FILES', `Several files match: ${best.slice(0, 15).map(entry => entry.title).join(', ')}`);

@@ -12,7 +12,7 @@ const CATEGORIES = [
   ['Assignments', /assign|project|brief|requirement|rubric|assessment|coursework/],
   ['Labs', /\blab|practical/],
   ['Tutorials', /\btut|tutorial|worksheet|exercise|problem set/],
-  ['Lectures', /\blec|lecture|\bweek|\bwk|\btopic|slides?\b|chapter|\.pptx?$/],
+  ['Lectures', /\blec|lecture|\bweek|\bwk|\btopic|slides?\b|chapter|\.(pptx?|vtt|srt)$/],
 ];
 export const ORDER = ['Lectures', 'Tutorials', 'Labs', 'Assignments', 'Other'];
 

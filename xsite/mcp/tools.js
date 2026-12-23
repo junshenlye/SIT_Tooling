@@ -31,8 +31,8 @@ export function createMcpServer(api) {
   register('xsite_overview', 'Deadlines, changes, unread counts and the module list from the last snapshot.' +
     UNTRUSTED, {}, local, () => api.overview({}));
   register('xsite_search', 'Finds words in every announcement, assignment, content title, downloaded file and forum ' +
-    'post already read, and names the page or slide. Use this first for any question about course material, then ' +
-    'read only the pages it names. A few exact words work better than a sentence.' + UNTRUSTED,
+    'post already read, and names the page, slide or minute of a lecture. Use this first for any question about course material, then ' +
+    'read only the pages it names. A few exact words work better than a sentence. Transcripts can mishear words.' + UNTRUSTED,
     { query: z.string().min(2).max(200), module: module.optional(), limit: z.number().int().min(1).max(20).optional() },
     local, input => api.search(input));
   register('xsite_exam_hints', 'Sentences in one module that say what is tested, the format, the marks, or a ' +
@@ -42,11 +42,11 @@ export function createMcpServer(api) {
     'titles, content sections and downloaded files. `part` gives one list in full; "assignments" adds their instructions.' + UNTRUSTED,
     { module, part: z.enum(PARTS).optional(), offset: z.number().int().min(0).optional() }, local,
     input => api.module(input));
-  register('xsite_read_file', 'The text of one file (PDF, Word, PowerPoint or code). For a long deck ask for ' +
+  register('xsite_read_file', 'The text of one file (PDF, Word, PowerPoint, code or lecture transcript, which can mishear words). For a long one ask for ' +
     '`outline` first, then the `pages` you need. Fetched from xSiTe if it is not here yet.' + UNTRUSTED,
     { module, file: z.string().min(2).describe('Its name, or words such as "week 5 lab"'),
       outline: z.boolean().optional().describe('true for only the start of every page'),
-      pages: z.string().max(20).optional().describe('Pages or slides, like "4" or "4-7"'),
+      pages: z.string().max(20).optional().describe('Pages, slides or minutes, like "4" or "70-75"'),
       offset: z.number().int().min(0).optional() }, reads, input => api.read(input));
   register('xsite_forum_activity', 'Across all modules: replies to you, new posts, and topics where you still ' +
     'must post. Reads the last reading; refresh first for current news.' + UNTRUSTED, {}, local,

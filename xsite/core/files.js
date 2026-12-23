@@ -4,6 +4,7 @@ import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { XsiteError } from './config.js';
 import { fromHtml, line, readJson, write } from './text.js';
+import { fromTranscript, isTranscript } from './transcript.js';
 
 export const PART = 30_000;
 const MAX_BYTES = 100 * 1024 * 1024;
@@ -40,6 +41,7 @@ const xml = value => value.replace(/<\/(w:p|a:p)>/g, '\n').replace(/<w:tab\b[^>]
 async function extract(name, bytes) {
   const type = extname(name).toLowerCase();
   if (type === '.html' || type === '.htm') return fromHtml(bytes.toString('utf8'));
+  if (isTranscript(name)) return fromTranscript(bytes.toString('utf8'), name);
   if (PLAIN.has(type)) return bytes.toString('utf8');
   if (type === '.pdf') {
     const { extractText, getDocumentProxy } = await import('unpdf');
@@ -95,8 +97,9 @@ async function textOf(folder, name, path) {
 }
 
 // [{ label: 'page 3', number: 3, text }], or one part without a label for a file that has no pages.
+// The pages of a transcript are its minutes: 'minute 72 (1:12:00)'.
 function split(text) {
-  const parts = text.split(/^--- ((?:page|slide) (\d+)) ---$/m);
+  const parts = text.split(/^--- ((?:page|slide|minute) (\d+)(?: \(\d+:\d\d:\d\d\))?) ---$/m);
   if (parts.length === 1) return [{ label: '', number: 1, text }];
   const pages = [];
   for (let i = 1; i < parts.length; i += 3) {
@@ -117,7 +120,8 @@ function range(value) {
 export async function outline(folder, name) {
   const pages = await pagesOf(folder, name);
   if (!pages[0].label) throw new XsiteError('NO_PAGES', `${name} has no pages. Read it without an outline.`);
-  return `# ${name}: ${pages.length} pages\n\n` +
+  const minutes = pages[0].label.startsWith('minute');
+  return `# ${name}: ${minutes ? `minutes ${pages[0].number} to ${pages.at(-1).number}` : `${pages.length} pages`}\n\n` +
     pages.map(page => `${page.number}. ${line(page.text).slice(0, 80) || '(no text)'}`).join('\n');
 }
 
@@ -130,7 +134,8 @@ export async function readText(folder, wanted, offset = 0, pages) {
     if (!all[0].label) throw new XsiteError('NO_PAGES', `${name} has no pages. Read it without them.`);
     text = all.filter(page => page.number >= from && page.number <= to)
       .map(page => `--- ${page.label} ---\n${page.text}`).join('\n\n');
-    if (!text) throw new XsiteError('NO_PAGES', `${name} has ${all.length} pages.`);
+    if (!text) throw new XsiteError('NO_PAGES', all[0].label.startsWith('minute') ?
+      `Nothing is said then: ${name} has minutes ${all[0].number} to ${all.at(-1).number}.` : `${name} has ${all.length} pages.`);
   }
   const part = text.slice(offset, offset + PART);
   const left = text.length - offset - part.length;
