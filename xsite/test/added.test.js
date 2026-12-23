@@ -5,11 +5,14 @@ import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createClient } from '../client/index.js';
 import { MAX_ADDED, sortOut } from '../core/added.js';
 import { saveFiles } from '../core/download.js';
 import { evict } from '../core/retention.js';
-import { createHttpServer } from '../server/http.js';
+import { createMcpServer } from '../mcp/tools.js';
+import { createHttpServer, OWNER_ROUTES } from '../server/http.js';
 import { createService } from '../server/service.js';
 import { createBot } from '../telegram/bot.js';
 import { fileFrom } from '../telegram/upload.js';
@@ -148,8 +151,8 @@ test('an added file survives cleanup and refreshes, also when xSiTe has the same
   await assert.rejects(evict(folder, 3), { code: 'BAD_LIST' });
 });
 
-async function serve(t) {
-  const server = createHttpServer({ service, token: 't'.repeat(32), ownerToken: 'o'.repeat(32) });
+async function serve(t, used = service) {
+  const server = createHttpServer({ service: used, token: 't'.repeat(32), ownerToken: 'o'.repeat(32) });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => { server.closeAllConnections(); server.close(); });
@@ -177,6 +180,50 @@ test('the file itself, with the names in it, is for the owner only', async t => 
   assert.doesNotMatch(await model.read({ module: NAMES[2], file: FILE }), /Quill/);
 });
 
+test('the bot delivers every kind of file with its own token, also one that was cleared', async t => {
+  const kinds = ['pdf', 'docx', 'pptx', 'xlsx', 'zip', 'py', 'ipynb', 'html', 'txt', 'vtt', 'srt', 'png'];
+  const items = kinds.map((type, id) => ({ id, title: `Handout ${type}`, type, modified: 'a', section: 'Week 1' }));
+  const get = async ({ type }) => ({ status: 200, bytes: Buffer.from([0, 255, ...Buffer.from(type)]) });
+  await saveFiles(files, items, get);
+  await writeFile(join(root, NAMES[2], 'data.json'), JSON.stringify({ id: 3, name: 'x', taken: 1, sections: { content: { state: 'ok', items } } }));
+  await add('1103 week 5 lecture');
+  const saved = JSON.parse(await readFile(join(files, '.saved.json'), 'utf8'));
+  saved[0].evicted = true;
+  await writeFile(join(files, '.saved.json'), JSON.stringify(saved));
+  await rm(join(files, saved[0].name));
+  const { owner } = await serve(t, createService({ root, xsite: { download: async ({ ids }) => [await saveFiles(files, items, get, undefined, ids)] } }));
+  const bot = start({ xsite: owner });
+  for (const type of [...kinds, 'added']) {
+    await bot.say(type === 'added' ? '1103 week 5 lecture transcript' : `1103 handout ${type}`);
+    await bot.press(type === 'added' ? 'Week 5' : `Handout ${type}`);
+    const { method, document } = bot.sent.at(-1);
+    assert.equal(method, 'sendDocument', `${type}: ${bot.sent.at(-1).text}`);
+    assert.deepEqual(document, type === 'added' ? { name: FILE, bytes: Buffer.from(TALK) } : { name: `Handout ${type}.${type}`, bytes: (await get({ type })).bytes });
+  }
+  assert.deepEqual(bot.errors, []);
+});
+
+test('no tool of the model needs a route that is for the owner', async t => {
+  for (const name of NAMES) await writeFile(join(root, name, 'data.json'), JSON.stringify({ name, taken: 1, sections: Object.fromEntries(
+    ['grades', 'assignments', 'quizzes', 'due', 'announcements', 'content'].map(section => [section, { state: 'ok', items: [] }])) }));
+  await add('1103 week 5 lecture');
+  const { model } = await serve(t, createService({ root, xsite: { check: async () => ({ state: 'active' }), snapshot: async () => ({}), allForums: async () => ({ failed: [] }),
+    download: async () => [], forums: async () => ({ state: 'ok', name: 'x', topics: [] }) } }));
+  const routes = new Set();
+  const client = new Client({ name: 'test', version: '1' });
+  const [one, two] = InMemoryTransport.createLinkedPair();
+  await createMcpServer(new Proxy({}, { get: (_, route) => input => (routes.add(route), model[route](input)) })).connect(one);
+  await client.connect(two);
+  t.after(() => client.close());
+  const { tools } = await client.listTools();
+  for (const { name } of tools) {
+    const { content } = await client.callTool({ name, arguments: { module: '1103', file: FILE, query: 'zebras', thread: 1 } });
+    assert.doesNotMatch(content[0].text, /OWNER_ONLY|NOT_FOUND|UNAUTHORIZED|FAILED|Quill|Invalid/, name);
+  }
+  assert.equal(routes.size, tools.length);
+  assert.deepEqual([...routes].filter(route => OWNER_ROUTES.has(route)), []);
+});
+
 test('a name in the name of the file does not become its title', async () => {
   for (const [name, title] of [["Zed Quill's Zoom Meeting.vtt", 'Lecture'], ["Zed Quill's Personal Meeting Room week 7.vtt", 'Week 7'],
     ['GMT20261014-020534_Recording.transcript.vtt', '20261014']]) {
@@ -195,6 +242,7 @@ function start({ xsite = service, bytes = Buffer.from(TALK), download } = {}) {
   return { sent, errors, fetched,
     send: (caption, document = {}, who = from(1)) => bot.handle({ message: { ...who, message_id: 2, caption,
       document: { file_id: 'f', file_name: 'recording.vtt', file_size: 100, ...document } } }),
+    say: text => bot.handle({ message: { ...from(1), message_id: 2, text } }),
     stranger: from(2), group: { ...from(1, 'group') },
     press: text => {
       const found = sent.at(-1).reply_markup.inline_keyboard.flat().find(entry => entry.text.includes(text));

@@ -41,15 +41,11 @@ function cuesOf(text) {
 }
 
 // Words that start a phrase before a colon in speech, and are nobody's name.
-const ORDINARY = new Set(('note notes example examples question questions answer answers step part option topic section chapter week ' +
-  'slide slides page figure table exercise problem hint tip warning remember important recall definition theorem proof lemma ' +
-  'case task lab tutorial quiz exam test module lecture assignment input output result rule point number reason summary ' +
-  'conclusion agenda reminder ok okay so now next first second third finally yes no well right also again then here today ' +
-  'key main big music applause laughter laughs silence inaudible noise crosstalk blank_audio').split(' '));
-const VERBS = 'is are was were be has have if when what how why which because so do does say says means called can will would should let\'s';
-const SPEECH = new Set((`${VERBS} the a an that this these it you it's we they he she i about with from into there but or not here basically ` +
-  'actually just like then to of for in on and my your our').split(' '));
-const SENTENCE = new Set(VERBS.split(' '));
+const ORDINARY = new Set(('note example question answer step part topic chapter week slide page exercise problem hint exam warning ' +
+  'remember important definition theorem proof case task lab tutorial quiz module lecture assignment input output result rule ' +
+  'summary conclusion reminder okay so now next first second third finally yes no well right also again then ' +
+  'key main big music applause laughter').split(' '));
+const SENTENCE = new Set('is are if what how in for this'.split(' '));
 const JOINING = new Set(['bin', 'binte', 'bte', 'bt', 'de', 'van', 'der', 'den', 'al', 's/o', 'd/o', 'a/l', 'a/p', 'and']);
 
 const keyOf = name => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() || '?';
@@ -59,17 +55,16 @@ function labelOf(text) {
   const [, mark, boxed, name = boxed, rest] = /^(>>+\s*|[-–]\s*)?(?:[[(]([^\])]{1,80})[\])]\s*[:：]?|([^:：]{1,80})[:：](?=\s|\p{L}|$))\s*(.*)$/u.exec(text) ?? [];
   if (!name) return null;
   const parts = name.replace(/\([^)]*\)/g, ' ').split(/\s+/).map(part => part.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter(Boolean);
-  const some = words => parts.some(part => words.has(part.toLowerCase()));
   if (parts.length > 10 || (parts.length && parts.every(part => /^(\d{1,4}|\p{L})$/u.test(part) || ORDINARY.has(part.toLowerCase())))) return null;
   return { name: keyOf(name), rest, marked: Boolean(mark), one: parts.length === 1, ordinary: ORDINARY.has(parts[0]?.toLowerCase()),
-    capitals: parts.every(part => /^[\p{Lu}\p{Lo}\d]/u.test(part) || JOINING.has(part)), speech: some(SPEECH), sentence: some(SENTENCE) };
+    capitals: parts.every(part => /^[\p{Lu}\p{Lo}\d]/u.test(part) || JOINING.has(part)), sentence: parts.some(part => SENTENCE.has(part.toLowerCase())) };
 }
 
-// How often each name is a label, and is spoken: at all, without a capital, and with one inside a sentence.
+// How often each name is a label, and is spoken without a capital, or with one inside a sentence.
 function countsOf(lines) {
   const counts = new Map();
   for (const { label } of lines) {
-    if (label) counts.set(label.name, { times: (counts.get(label.name)?.times ?? 0) + 1, spoken: 0, small: 0, inside: 0 });
+    if (label) counts.set(label.name, { times: (counts.get(label.name)?.times ?? 0) + 1, small: 0, inside: 0 });
   }
   for (const { label, text } of counts.size ? lines : []) {
     const said = label?.rest ?? text;
@@ -78,7 +73,6 @@ function countsOf(lines) {
       for (let size = 1; size <= 4 && i + size <= words.length; size += 1) {
         const count = counts.get(words.slice(i, i + size).join(' ').toLowerCase());
         if (!count) continue;
-        count.spoken += 1;
         if (/^\p{Ll}/u.test(word)) count.small += 1;
         else if (/^\p{Lu}/u.test(word) && /[\p{Ll}\d,] $/u.test(said.slice(Math.max(0, index - 2), index))) count.inside += 1;
       }
@@ -99,8 +93,8 @@ function nameless(groups) {
   }
   const counts = countsOf(lines);
   // Spoken about, like "Python" and "binary search". "Will" and "Mark" are ordinary words too, so one word needs its capital.
-  const often = (label, spoken) => counts.get(label.name)[spoken] > counts.get(label.name).times + 2;
-  const subject = label => often(label, 'spoken') || counts.get(label.name).small > counts.get(label.name).times;
+  const often = ({ name }) => counts.get(name).inside > counts.get(name).times + 2;
+  const subject = label => often(label) || counts.get(label.name).small > counts.get(label.name).times;
   const labels = lines.flatMap(({ label }) => label ?? []);
   const share = groups.filter(([line]) => line?.label && !line.label.ordinary && !line.label.sentence).length / groups.length;
   const every = share >= 0.9; // As Zoom does.
@@ -113,8 +107,8 @@ function nameless(groups) {
     if (label.marked) return true;
     if (tagged || marks) return false;
     if (every) return true;
-    if (label.ordinary || (label.one ? often(label, 'inside') : subject(label))) return false;
-    return label.capitals ? named || !label.one : named && !(share >= 0.5 ? label.sentence : label.speech);
+    if (label.ordinary || (label.one ? often(label) : subject(label))) return false;
+    return label.capitals ? named || !label.one : named && !label.sentence;
   };
   for (const [line] of groups) if (line?.label && !line.voice && isName(line.label)) known.add(line.label.name);
   for (const { voice, label } of lines) if (label?.marked && !voice) known.add(label.name);

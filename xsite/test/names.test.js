@@ -16,7 +16,10 @@ const LECTURERS = ['Zed Quill', 'Dr. Tove Lindqvist-Ash', 'PIP OXLEY', '龙小�
 const OTHERS = ['mia vorn', "Rook's iPad", 'Bo', 'Will', 'Mark Page', 'Juno bin Sable (2401234)', 'x_kestrel_x', 'me and my laptop', '2409876', 'Fenn'];
 // Before a colon, but nobody's name. The first ones are also spoken about.
 const TOPICS = ['Python', 'Java', 'Binary Search', 'Merge Sort', 'HTTP', 'Dynamic Programming', 'Recursion', 'Time Complexity'];
-const OPENERS = [...TOPICS, 'Note', 'Question 3', 'Big Idea', 'Key Takeaway', 'Remember', 'Step Two', 'so the answer is', 'Exam Tip'];
+const OPENERS = [...TOPICS, ...('Note,Example,Question 3,Answer,Step 1,Step Two,Part 2,Topic 4,Chapter 2,Week 6,Slide 4,Page 7,Exercise 2,Problem 5,Hint,Exam Tip,' +
+  'Warning,Remember,Important,Definition,Theorem,Proof,Case 1,Task 2,Lab 3,Tutorial 2,Quiz 1,Module 3,Lecture 5,Assignment 2,Input,Output,Result,Rule,' +
+  'Summary,Conclusion,Reminder,Okay,So,Now,Next,First,Second,Third,Finally,Yes,No,Well,Right,Also,Again,Then,Key Takeaway,Main Point,Big Idea,' +
+  'so the answer is,the rule is,in other words,for example,what we need is,if it fails,how it works,this means').split(','), '[Music]', '[Applause]', '[Laughter]'];
 const pad = value => String(value).padStart(2, '0');
 const time = at => `${pad(Math.floor(at / 3600))}:${pad(Math.floor(at / 60) % 60)}:${pad(at % 60)}`;
 const captions = (cues, write) => `WEBVTT\n\n${cues.map((cue, i) => `${i + 1}\n${time(cue.at)}.000 --> ${time(cue.at + 4)}.000\n${write(cue, cues[i - 1], i)}\n`).join('\n')}`;
@@ -39,7 +42,8 @@ function lecture(next, length, others) {
   return Array.from({ length }, (_, i) => {
     const words = Array.from({ length: 4 + next(8) }, () => next(9) ? `w${count++}` : ['will', 'mark', 'big', 'idea', 'step'][next(5)]);
     if (!next(6)) words.splice(1 + next(3), 0, TOPICS[next(TOPICS.length)].replace(/^[A-Z](?=[a-z]+ )|(?<= )[A-Z]/g, letter => letter.toLowerCase()));
-    const opener = next(14) ? '' : `${OPENERS[next(OPENERS.length)]}: `;
+    const start = OPENERS[next(3) ? next(OPENERS.length) : next(TOPICS.length)];
+    const opener = next(14) ? '' : `${start}${start.startsWith('[') ? '' : ':'} `;
     return { at: i * 5, opener, name: i && !next(9) ? others[next(others.length)] : lecturer, said: opener + words.join(' ') };
   });
 }
