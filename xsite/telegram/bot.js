@@ -104,7 +104,7 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     }
     const go = (text, to) => button(text, `pick|${keep({ words, module, from, all, ...to })}`);
     const rest = found.elsewhere ? [[go(`Other modules (${found.elsewhere})`, { all: true, from: 0 })]] : [];
-    const close = found.loose ? 'No exact match. Closest' : null;
+    const close = found.taken ? `Nothing for "${short(words)}". Closest, for "${short(found.taken)}"` : found.loose ? 'No exact match. Closest' : null;
     if (!module && found.total > found.files.length && found.modules.length > 1) {
       return menu(chat, message, `${close ? `${close}: ` : ''}${found.total} files for "${short(words)}". Which module?`,
         [...found.modules.map(entry => [go(`${short(entry.label, 34)} (${entry.count})`, { module: entry.module })]), ...rest]);

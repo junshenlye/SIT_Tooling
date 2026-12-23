@@ -4,7 +4,7 @@ import { basename } from 'node:path';
 import { activity, tasks } from '../core/agenda.js';
 import { SNAPSHOT_DIR, XsiteError } from '../core/config.js';
 import { filePath, listFiles, outline, readText } from '../core/files.js';
-import { countedIn, fileTitles, findFiles, numbersIn, rankFiles } from '../core/find.js';
+import { countedIn, fileTitles, findFiles, numbersIn, rankFiles, repair, vocabulary } from '../core/find.js';
 import { PAGE, checkFinding, createSearchLog } from '../core/finding.js';
 import { index } from '../core/forums.js';
 import { checkup, failedRefresh, healthReport, markTold, prepare, staleness } from '../core/health.js';
@@ -212,6 +212,14 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
     return { loose: !exact.length, fitting: (exact.length ? exact : found).sort((a, b) => b.score - a.score)
       .map(({ loose, ...entry }) => entry) };
   }
+  // As `rank`, and when nothing fits, again without typing mistakes and extra words. `taken` is what was looked for then.
+  function look(shown, query, only) {
+    const first = rank(shown, query, only);
+    if (first.fitting.length) return first;
+    shown.known ??= [...shown.files].reduce((known, [folder, list]) => vocabulary(list, label(folder), known), new Map());
+    const taken = repair(query, shown.known);
+    return taken ? { ...rank(shown, taken, only), loose: true, taken } : first;
+  }
   // Nothing for "1103 week 6": the weeks that this one module does have, or null when the words fit several modules.
   function missing(shown, query, only) {
     const asked = countedIn(query);
@@ -228,7 +236,7 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
   async function tryFinding() {
     const shown = await library();
     const files = [...shown.files].flatMap(([module, list]) => list.map(file => ({ module, file: file.name, title: file.shown.title })));
-    return checkFinding({ files, rank: (query, only) => rank(shown, query, only).fitting, log: searches, now: now() });
+    return checkFinding({ files, rank: (query, only) => look(shown, query, only).fitting, log: searches, now: now() });
   }
 
   return {
@@ -250,7 +258,7 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
     async find({ query, module, from = 0, all = false }) {
       const only = module && basename(await moduleFolder(module));
       const shown = await library();
-      const { loose, fitting } = rank(shown, query, only);
+      const { loose, fitting, taken } = look(shown, query, only);
       const near = fitting.filter(entry => shown.focus.has(entry.module));
       const best = only || all || !near.length ? fitting : near;
       if (!best.length) await searches.nothing(String(query)).catch(() => {});
@@ -258,9 +266,9 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
       for (const { module: folder, label: name } of best) {
         modules.set(folder, { module: folder, label: name, count: (modules.get(folder)?.count ?? 0) + 1 });
       }
-      return { loose, total: best.length, elsewhere: fitting.length - best.length, modules: [...modules.values()],
+      return { loose, ...(taken && { taken }), total: best.length, elsewhere: fitting.length - best.length, modules: [...modules.values()],
         files: best.slice(from, from + PAGE).map(({ score, ...entry }) => entry),
-        ...(!best.length && { missing: missing(shown, query, only) }) };
+        ...(!best.length && { missing: missing(shown, taken ?? query, only) }) };
     },
     files: async ({ module }) => listFiles(await moduleFolder(module)),
     async read({ module, file, offset = 0, pages, outline: short }) {
@@ -317,7 +325,7 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
     async file({ module, file, words }) {
       const { folder, name, path } = await available(module, file);
       if (words) {
-        const place = rank(await library(), words, basename(folder)).fitting.findIndex(entry => entry.file === name);
+        const place = look(await library(), words, basename(folder)).fitting.findIndex(entry => entry.file === name);
         if (place >= 0) await searches.found(String(words), basename(folder), name, place).catch(() => {});
       }
       if ((await stat(path)).size > SEND_LIMIT) throw new XsiteError('TOO_LARGE', `${name} is too large to send.`);

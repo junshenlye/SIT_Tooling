@@ -8,12 +8,14 @@ const WEEK = 7 * 86_400_000;
 export const PAGE = 8; // How many files one answer shows.
 const SHORT = { week: 'wk', lecture: 'lec', tutorial: 'tut' };
 
-// What a person might type for a file: with the number of its module, and in short words.
+// What a person might type for a file: with the number of its module, in short words, and with a letter missing.
 export function searchesFor(title, module) {
   const words = title.replace(/ · [A-Z0-9]+$/, '').toLowerCase().match(/[a-z]+|\d+/g)?.slice(0, 6) ?? [];
   if (!words.length) return [];
   const code = /^[A-Z]{2,4}(\d{4})/.exec(module)?.[1];
-  return [...new Set([[code, ...words].filter(Boolean).join(' '), words.map(word => SHORT[word] ?? word).join(' ')])];
+  const long = words.findIndex(word => word.length > 5);
+  const slip = long >= 0 && words.length > 1 ? [words.with(long, words[long].slice(0, 2) + words[long].slice(3)).join(' ')] : [];
+  return [...new Set([[code, ...words].filter(Boolean).join(' '), words.map(word => SHORT[word] ?? word).join(' '), ...slip])];
 }
 
 export function createSearchLog(root, now = Date.now) {
