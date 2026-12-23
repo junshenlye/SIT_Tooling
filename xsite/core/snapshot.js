@@ -1,7 +1,7 @@
 // Writes a snapshot to disk: per module data.json and summary.md, and one overview.md.
-import { mkdir, readdir, readFile } from 'node:fs/promises';
+import { mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { line, quote, when, write } from './text.js';
+import { line, quote, readJson, when, write } from './text.js';
 
 const LABELS = {
   announcements: 'Announcements', grades: 'Grades', assignments: 'Assignments',
@@ -25,12 +25,17 @@ const SHOW = {
   content: item => `- ${item.section ? `${line(item.section)} / ` : ''}${line(item.title)} [${item.type}]`,
 };
 
-// A section that could not be read keeps its last good items, so nothing looks removed.
-export function carry(module, previous) {
+const DOUBT = 7 * 86_400_000;
+
+// A section that could not be read keeps its last good items, so nothing looks removed. One that xSiTe suddenly refuses
+// keeps them for a week: that can be a fault, or a lecturer who closed it.
+export function carry(module, previous, now = Date.now()) {
   for (const [name, section] of Object.entries(module.sections)) {
     const before = previous?.sections[name];
-    if (section.state === 'failed' && ['ok', 'stale'].includes(before?.state)) {
-      module.sections[name] = { state: 'stale', items: before.items };
+    const since = before?.since ?? now;
+    const refused = section.state === 'unavailable' && before?.items.length && now - since < DOUBT;
+    if ((section.state === 'failed' || refused) && ['ok', 'stale'].includes(before?.state)) {
+      module.sections[name] = { state: 'stale', since, items: before.items };
     }
   }
   return module;
@@ -93,9 +98,9 @@ export async function writeSnapshot(root, modules, now = Date.now()) {
   for (const module of modules) {
     const folder = await folderFor(root, module);
     await mkdir(folder, { recursive: true, mode: 0o700 });
-    const previous = await readFile(join(folder, 'data.json'), 'utf8').then(JSON.parse, () => null);
+    const previous = await readJson(join(folder, 'data.json'));
     if (previous) first = false;
-    carry(module, previous);
+    carry(module, previous, now);
     changed.push(...changes(module, previous).map(change => `- ${line(module.name)}. ${change}`));
     for (const [name, { state }] of Object.entries(module.sections)) {
       if (state === 'failed' || state === 'stale') gaps.push(`- ${line(module.name)}: ${LABELS[name]}`);

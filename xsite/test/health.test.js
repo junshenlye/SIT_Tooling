@@ -1,12 +1,13 @@
 // Does the tool notice when it stops working? Every way xSiTe can fail or go quiet, with a made-up xSiTe.
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { XsiteError } from '../core/config.js';
 import { saveFiles } from '../core/download.js';
 import { findFiles } from '../core/find.js';
+import { writeForums } from '../core/forums.js';
 import { folderFor, writeSnapshot } from '../core/snapshot.js';
 import { createService } from '../server/service.js';
 import { createBot } from '../telegram/bot.js';
@@ -30,8 +31,15 @@ beforeEach(async () => {
     .map(module => ({ ...module, unread: 0, sections: Object.fromEntries(PARTS.map(part =>
       [part, { state: site.states[part] ?? 'ok', items: site.states[part] ? [] : module.id === 42 ? site.sections[part] ?? [] : [] }])) }));
   service = createService({ root, now: () => now, patience: 5000, xsite: {
-    snapshot: async () => { if (site.error) throw site.error; await writeSnapshot(root, modules(), now); },
-    allForums: async () => ({ failed: site.forums }),
+    snapshot: async () => { if (site.error) throw site.error; return writeSnapshot(root, site.none ? [] : modules(), now); },
+    allForums: async () => {
+      if (!site.posts) return { failed: site.forums };
+      const posts = Array.from({ length: 6 }, (_, id) => ({ id, thread: 1, parent: null, subject: 's', text: 'hello', posted: null }));
+      const found = { gone: { state: 'unavailable', topics: [] }, empty: { state: 'ok', topics: [] },
+        broken: { state: 'ok', topics: [{ id: 1, state: 'failed', posts: [] }] },
+        ok: { state: 'ok', topics: [{ id: 1, forum: 'F', title: 'T', state: 'ok', posts }] } }[site.posts];
+      return { failed: await writeForums(await folderFor(root, { id: 42, name: 'Programming' }), 'Programming', found, now).then(() => [], () => ['Programming']) };
+    },
     modules: async () => [],
     download: async ({ ids } = {}) => {
       const folder = await folderFor(root, { id: 42, name: 'Programming' });
@@ -51,16 +59,18 @@ test('after one refresh every file can be searched, without asking for a downloa
 });
 
 for (const [what, breakIt, says] of [
-  ['a list that empties without an error', () => { site.sections.announcements = []; }, /announcements is empty and had 4/],
+  ['a list that empties without an error', () => { site.sections.announcements = []; }, /announcements went from 4 to 0/],
   ['a list that cannot be read', () => { site.states.grades = 'failed'; }, /grades could not be read/],
   ['forums that cannot be read', () => { site.forums = ['Programming']; }, /forums could not be read/],
   ['a file that does not download', () => { site.sections.content.push(topic(9, 'Lost')); }, /1 files did not download: Lost/],
 ]) {
-  test(`notices ${what}, says it once as new, and keeps showing it`, async () => {
+  test(`notices ${what}, warns until the owner was told, and keeps showing it`, async () => {
     await service.refresh();
     breakIt();
     const first = await later();
     assert.match(first.fresh.join(), says);
+    assert.match((await later()).fresh.join(), says); // Someone else's refresh does not use the warning up.
+    await service.health({ told: first.fresh });
     const second = await later();
     assert.deepEqual(second.fresh, []);
     assert.match(second.problems.join(), says);
@@ -73,6 +83,93 @@ test('notices when most modules disappear', async () => {
   await service.refresh();
   site.extra = 0;
   assert.match((await later()).problems.join(), /Only 1 modules were found; last time there were 6/);
+});
+
+test('no modules at all is a problem and not a good reading', async () => {
+  await service.refresh();
+  site.none = true;
+  for (let day = 0; day < 3; day += 1) assert.match((await later()).problems.join(), /listed no modules/);
+  assert.match(await service.tasks(), /^NOTE/);
+  assert.doesNotMatch(await service.health(), /^Working\./);
+});
+
+for (const posts of ['gone', 'empty', 'broken']) {
+  test(`forums that become ${posts} are noticed, and their posts are kept`, async () => {
+    site.posts = 'ok';
+    assert.deepEqual((await service.refresh()).problems, []);
+    site.posts = posts;
+    assert.match((await later()).problems.join(), /forum/);
+    const data = JSON.parse(await readFile(join(await folderFor(root, { id: 42 }), 'forums.json'), 'utf8'));
+    assert.equal(data.topics[0].posts.length, 6);
+  });
+}
+
+test('a list that xSiTe suddenly refuses is kept for a week, then believed', async () => {
+  await service.refresh();
+  site.states.announcements = 'unavailable';
+  assert.match((await later()).problems.join(), /announcements could not be read/);
+  assert.match(await service.module({ module: 'programming' }), /News 4/);
+  for (let day = 0; day < 15; day += 1) await later();
+  assert.deepEqual((await later()).problems, []);
+});
+
+for (const [what, change, says] of [
+  ['titles', item => ({ ...item, title: undefined }), /titles went from 7 to 3/],
+  ['texts', item => ({ ...item, body: '' }), /announcement texts went from 4 to 0/],
+]) {
+  test(`notices when ${what} disappear although the list is as long as before`, async () => {
+    await service.refresh();
+    site.sections.announcements = site.sections.announcements.map(change);
+    assert.match((await later()).problems.join(), says);
+  });
+}
+
+test('a lecturer clearing a list is a problem for a week and then normal', async () => {
+  await service.refresh();
+  site.sections.announcements = [];
+  await later();
+  for (let day = 0; day < 8; day += 1) await later();
+  assert.deepEqual((await later()).problems, []);
+});
+
+for (const name of ['.health.json', 'data.json', '.saved.json', 'forums.json', '.text']) {
+  test(`a damaged ${name} breaks nothing and is repaired by the next refresh`, async () => {
+    site.posts = 'ok';
+    await service.refresh();
+    const folder = await folderFor(root, { id: 42 });
+    const files = (await readdir(join(folder, 'files'))).filter(file => !file.startsWith('.'));
+    const path = { '.health.json': join(root, name), '.saved.json': join(folder, 'files', name),
+      '.text': join(folder, 'files', '.text', 'Week 1 Lab.txt.json') }[name] ?? join(folder, name);
+    await writeFile(path, '{"half');
+    for (const ask of ['tasks', 'activity', 'health']) await service[ask]({});
+    await service.search({ query: 'binary' });
+    assert.deepEqual((await later()).problems, []);
+    assert.deepEqual((await readdir(join(folder, 'files'))).filter(file => !file.startsWith('.')), files);
+    assert.match(await service.search({ query: 'binary trees' }), /Week 1 Lab/);
+  });
+}
+
+test('a cleared file is read without xSiTe, and gets its own name back when fetched', async () => {
+  site.sections.content = [topic(1, 'notes'), topic(2, 'notes')];
+  site.files = { 1: 'first', 2: 'second' };
+  await service.refresh();
+  const files = join(await folderFor(root, { id: 42 }), 'files');
+  const saved = JSON.parse(await readFile(join(files, '.saved.json'), 'utf8'));
+  for (const entry of Object.values(saved)) { entry.evicted = true; await rm(join(files, entry.name)); }
+  await writeFile(join(files, '.saved.json'), JSON.stringify(saved));
+  assert.match(await service.read({ module: 'programming', file: 'notes (2).txt' }), /second/);
+  assert.deepEqual((await readdir(files)).filter(name => !name.startsWith('.')), []); // Nothing was fetched.
+  const { name, data } = await service.file({ module: 'programming', file: 'notes (2).txt' });
+  assert.deepEqual([name, Buffer.from(data, 'base64').toString()], ['notes (2).txt', 'second']);
+});
+
+test('a first refresh that fails still says how old the lists are', async () => {
+  await service.refresh();
+  await rm(join(root, '.health.json'));
+  now += 30 * DAY;
+  site.error = new XsiteError('LOGIN_REQUIRED', 'Not signed in.');
+  await service.refresh();
+  assert.match(await service.tasks(), /^NOTE: xSiTe was last read/);
 });
 
 test('a problem that is solved is gone', async () => {
@@ -152,15 +249,18 @@ test('typing words to the bot gives a button that sends the file', async () => {
 });
 
 test('the daily message: quiet when well, one on a new problem, and a sign of life on Mondays', async () => {
+  let heard;
   const run = async (date, result) => {
     const sent = [];
+    heard = [];
     const bot = createBot({ userId: 1, now: () => Date.parse(date), telegram: async (_, body) => { sent.push(body.text); },
-      xsite: { refresh: async () => ({ state: 'done', ...result }), health: async () => 'Working.' } });
+      xsite: { refresh: async () => ({ state: 'done', ...result }), health: async ({ told } = {}) => { heard.push(...told ?? []); return 'Working.'; } } });
     await bot.daily(1);
     return sent;
   };
   assert.deepEqual(await run('2026-10-01T00:00:00Z', { problems: ['old one'], fresh: [] }), []);
   assert.deepEqual(await run('2026-10-01T00:00:00Z', { fresh: ['Maths: grades could not be read.'] }),
     ['xSiTe was read, but this stopped working:\n• Maths: grades could not be read.']);
+  assert.deepEqual(heard, ['Maths: grades could not be read.']);
   assert.deepEqual(await run('2026-10-05T00:00:00Z', { fresh: [] }), ['Weekly check. Working.']);
 });

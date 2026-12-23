@@ -173,7 +173,7 @@ test('calls that arrive together share one attempt', async () => {
   const results = await Promise.allSettled([get(service), get(service), service.refresh(), service.status(), get(service)]);
   assert.equal(sit.attempts, 1);
   assert.deepEqual(results.filter(result => result.status === 'rejected').map(result => result.reason.code),
-    Array(3).fill('WAITING_FOR_CODE'));
+    ['WAITING_FOR_CODE', 'WAITING_FOR_CODE', 'BUSY']); // The last came while the refresh was under way.
 
   const direct = setup();
   direct.sit.answer = 'code';

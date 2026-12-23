@@ -10,7 +10,7 @@ const passing = status => status === 0 || status === 429 || status >= 500;
 // A read that fails in a way that may pass is tried once more.
 export const pageGet = (page, pause = 1000) => async path => {
   const ask = () => page.evaluate(async url => {
-    const response = await fetch(url);
+    const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
     return { status: response.status, body: response.ok ? await response.json() : null };
   }, path).catch(() => ({ status: 0, body: null }));
   const answer = await ask();

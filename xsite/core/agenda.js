@@ -1,9 +1,9 @@
 // What needs doing, and what moved in the forums. Both read the disk only.
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { SNAPSHOT_DIR, XsiteError } from './config.js';
 import { threads } from './forums.js';
-import { line, when } from './text.js';
+import { line, readJson, when } from './text.js';
 
 const DAY = 86_400_000;
 
@@ -13,7 +13,7 @@ async function modules(root, file) {
   });
   const found = [];
   for (const entry of entries.filter(entry => entry.isDirectory())) {
-    const data = await readFile(join(root, entry.name, file), 'utf8').then(JSON.parse, () => null);
+    const data = await readJson(join(root, entry.name, file));
     if (data) found.push(data);
   }
   return found;

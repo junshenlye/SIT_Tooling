@@ -1,10 +1,9 @@
 // Finds a file from the words a person would use, such as "week 5 lab", in its name, its title and its section.
-import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { describe } from './catalog.js';
 import { wanted } from './download.js';
 import { listFiles } from './files.js';
-import { line } from './text.js';
+import { line, readJson } from './text.js';
 
 const SAME = { w: 'week', wk: 'week', lec: 'lecture', lect: 'lecture', tut: 'tutorial', slide: 'slides', note: 'notes',
   one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10' };
@@ -25,9 +24,8 @@ const has = (all, word) => all.some(part => /\d/.test(word) || word.length < 3 ?
 // Every file of a module, by the title xSiTe gives it. Lecturers' file names can say something else: a file named
 // "Topic 6 Answers.pdf" may be titled "Topic 3 Answers". `name` is null for a file that is not saved here.
 export async function fileTitles(folder) {
-  const json = file => readFile(file, 'utf8').then(JSON.parse, () => null);
-  const items = (await json(join(folder, 'data.json')))?.sections?.content?.items ?? [];
-  const saved = await json(join(folder, 'files', '.saved.json')) ?? {};
+  const items = (await readJson(join(folder, 'data.json')))?.sections?.content?.items ?? [];
+  const saved = await readJson(join(folder, 'files', '.saved.json'), {});
   const names = new Set(await listFiles(folder));
   const times = new Map();
   for (const item of items) times.set(line(item.title), (times.get(line(item.title)) ?? 0) + 1);

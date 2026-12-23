@@ -71,6 +71,9 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     await say(chat, `${result.message || 'SIT asks for a code.'}\n\nReply with the code. It is not kept.`);
   }
 
+  // Said only after the message was sent, so a warning is never lost.
+  const told = async problems => { if (problems?.length) await xsite.health({ told: problems }); };
+
   // Waits for a refresh that takes longer than one call.
   async function finished(result) {
     for (let tries = 0; result.state === 'running' && tries < 60; tries += 1) {
@@ -85,7 +88,9 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     await say(chat, 'Reading xSiTe, this takes some minutes...');
     const result = await xsite.refresh({});
     if (result.state === 'running') await say(chat, 'Still reading. I will tell you when it is done.');
-    await say(chat, refreshWords(await finished(result)));
+    const done = await finished(result);
+    await say(chat, refreshWords(done));
+    await told(done.problems);
   }
 
   const actions = {
@@ -228,8 +233,10 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     try {
       const result = await finished(await xsite.refresh({}));
       if (result.state === 'done') {
-        if (result.fresh?.length) await say(chat, `xSiTe was read, but this stopped working:\n${bullets(result.fresh)}`);
-        else if (new Date(now() + 8 * 3_600_000).getUTCDay() === 1) await say(chat, `Weekly check. ${await xsite.health({})}`);
+        if (result.fresh?.length) {
+          await say(chat, `xSiTe was read, but this stopped working:\n${bullets(result.fresh)}`);
+          await told(result.fresh);
+        } else if (new Date(now() + 8 * 3_600_000).getUTCDay() === 1) await say(chat, `Weekly check. ${await xsite.health({})}`);
         return;
       }
       await say(chat, refreshWords(result), ['LOGIN_REQUIRED', 'WAITING_FOR_CODE'].includes(result.error) ?
@@ -241,13 +248,13 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
   }
 
   // A message from the server's automatic sign-in. Acknowledged after sending, so it is not lost.
-  let told;
+  let noticed;
   async function notices(chat) {
     const found = await xsite.notice({});
     if (!found) return;
-    if (found.id !== told) {
+    if (found.id !== noticed) {
       await say(chat, found.text, found.signIn ? [[button('Sign in', 'signin')]] : undefined);
-      told = found.id;
+      noticed = found.id;
     }
     await xsite.notice({ seen: found.id });
   }

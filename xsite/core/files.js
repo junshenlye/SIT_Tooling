@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { XsiteError } from './config.js';
-import { fromHtml, line, write } from './text.js';
+import { fromHtml, line, readJson, write } from './text.js';
 
 export const PART = 30_000;
 const MAX_BYTES = 100 * 1024 * 1024;
@@ -13,7 +13,7 @@ const PLAIN = new Set(['.txt', '.md', '.csv', '.json', '.py', '.js', '.java', '.
 // What is on disk, and what was cleared to save space and can be fetched again.
 export async function listFiles(folder) {
   const here = await readdir(join(folder, 'files')).catch(() => []);
-  const saved = await readFile(join(folder, 'files', '.saved.json'), 'utf8').then(JSON.parse, () => ({}));
+  const saved = await readJson(join(folder, 'files', '.saved.json'), {});
   const cleared = Object.values(saved).filter(entry => entry.evicted).map(entry => entry.name);
   return [...new Set([...here, ...cleared])].filter(name => !name.startsWith('.')).sort();
 }
@@ -69,7 +69,7 @@ async function extract(name, bytes) {
 // Taking the text out of a PDF is slow, so it is kept beside the files until the file changes.
 async function textOf(folder, name, path) {
   const kept = join(folder, 'files', '.text', `${name}.json`);
-  const before = await readFile(kept, 'utf8').then(JSON.parse, () => null);
+  const before = await readJson(kept);
   const found = await stat(path).catch(() => null);
   // Cleared to save space: its text is still here, so it can still be searched.
   if (!found && before) return before.text;

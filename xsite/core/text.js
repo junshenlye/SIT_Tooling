@@ -1,5 +1,5 @@
 // Shared by everything that writes readable files.
-import { rename, writeFile } from 'node:fs/promises';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 
 export const when = date => date ? new Date(date).toLocaleString('en-SG', {
   timeZone: 'Asia/Singapore', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
@@ -8,6 +8,9 @@ export const when = date => date ? new Date(date).toLocaleString('en-SG', {
 
 export const line = value => String(value ?? '').replace(/\s+/g, ' ').trim();
 export const quote = value => value.split('\n').map(part => `> ${part}`).join('\n');
+
+// A missing or damaged file is `fallback`: the next refresh writes it again.
+export const readJson = (file, fallback = null) => readFile(file, 'utf8').then(JSON.parse).catch(() => fallback);
 
 export async function write(file, data) {
   await writeFile(`${file}.new`, data, { mode: 0o600 });
@@ -34,4 +37,6 @@ export const fromHtml = html => decode(html
   .replace(/[ \t ]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 
 // xSiTe's rich text: some places fill in Text, forum posts only Html.
-export const plain = rich => (rich?.Text ?? '').trim() || fromHtml(rich?.Html ?? '');
+// Text leaves out where a link goes.
+export const plain = rich => (!/<a\b[^>]*href="https?:/i.test(rich?.Html ?? '') && (rich?.Text ?? '').trim()) ||
+  fromHtml(rich?.Html ?? '') || (rich?.Text ?? '').trim();

@@ -5,7 +5,7 @@ import { SNAPSHOT_DIR, XsiteError } from './config.js';
 import { listFiles } from './files.js';
 import { loadForums, thread } from './forums.js';
 import { noteOn, section } from './snapshot.js';
-import { line, quote, when } from './text.js';
+import { line, quote, readJson, when } from './text.js';
 
 const missing = () => new XsiteError('NO_SNAPSHOT', 'There is no snapshot yet. Take one first.');
 const plain = text => text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -40,7 +40,8 @@ const PAGE = 10_000;
 // What is needed most, without the long lists: those are named and counted, and `part` gives one of them.
 export async function readBrief(match, part, offset = 0, root = SNAPSHOT_DIR) {
   const folder = await findModule(match, root);
-  const data = await readFile(join(folder, 'data.json'), 'utf8').then(JSON.parse, () => { throw missing(); });
+  const data = await readJson(join(folder, 'data.json'));
+  if (!data) throw missing();
   const head = `# ${line(data.name)}\n\nTaken ${when(data.taken)}.\n`;
   if (part) {
     if (!PARTS.includes(part)) throw new XsiteError('NO_SUCH_PART', `Use one of: ${PARTS.join(', ')}.`);

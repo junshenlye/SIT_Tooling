@@ -1,11 +1,15 @@
 // One module's forums: read all of it, then show an index of threads or one thread.
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { XsiteError } from './config.js';
-import { line, plain, quote, when, write } from './text.js';
+import { line, plain, quote, readJson, when, write } from './text.js';
 
 const PAGE = 100;
 const MAX_PAGES = 100;
+
+// How long posts that suddenly cannot be seen are kept, before believing that the forum is really closed.
+const DOUBT = 7 * 86_400_000;
+const postsIn = data => data?.topics.reduce((sum, topic) => sum + topic.posts.length, 0) ?? 0;
 
 const gone = status => status === 403 || status === 404;
 
@@ -57,12 +61,16 @@ export async function readForums(get, root, moduleId, progress = () => {}, me) {
 }
 
 // Marks what was not there last time, and keeps the old posts of a topic that could not be read.
-export function compare(current, previous) {
+export function compare(current, previous, now = Date.now()) {
   const old = new Map((previous?.topics ?? []).map(topic => [topic.id, topic]));
   for (const topic of current.topics) {
     const before = old.get(topic.id);
     const usable = ['ok', 'stale'].includes(before?.state);
-    if (topic.state === 'failed' && usable) Object.assign(topic, { state: 'stale', posts: before.posts });
+    const since = before?.since ?? now;
+    if (usable && (topic.state === 'failed' ||
+      (topic.state === 'unavailable' && before.posts.length && now - since < DOUBT))) {
+      Object.assign(topic, { state: 'stale', posts: before.posts, since });
+    }
     else if (topic.state === 'ok') {
       const seen = new Set((usable ? before.posts : []).map(post => post.id));
       // In a first reading nothing is new; a topic that appears later is new throughout.
@@ -151,19 +159,20 @@ export function thread(data, id) {
 }
 
 export async function loadForums(folder) {
-  return readFile(join(folder, 'forums.json'), 'utf8').then(JSON.parse, () => {
-    throw new XsiteError('NO_FORUMS', 'The forums of this module have not been read yet. Read them first.');
-  });
+  const data = await readJson(join(folder, 'forums.json'));
+  if (!data) throw new XsiteError('NO_FORUMS', 'The forums of this module have not been read yet. Read them first.');
+  return data;
 }
 
 // Writes forums.json and a forums.md holding the index and every thread.
 export async function writeForums(folder, name, found, now = Date.now()) {
   await mkdir(folder, { recursive: true, mode: 0o700 });
   const previous = await loadForums(folder).catch(() => null);
-  if (found.state === 'failed' && previous) {
+  const vanished = postsIn(previous) > 0 && !found.topics.length && now - previous.taken < DOUBT;
+  if (previous && (found.state === 'failed' || vanished)) {
     throw new XsiteError('UNEXPECTED_RESPONSE', 'The forums could not be read. The previous reading is kept.');
   }
-  const data = { name, taken: now, ...compare(found, previous) };
+  const data = { name, taken: now, ...compare(found, previous, now) };
   const everything = data.topics.flatMap(topic => threads(topic).map(renderThread));
   await write(join(folder, 'forums.json'), JSON.stringify(data));
   await write(join(folder, 'forums.md'), `${index(data)}\n---\n\n${everything.join('\n\n')}`);

@@ -40,11 +40,12 @@ the reading failed or something newly stopped working, and on Mondays to say tha
 
 Each refresh ends with a checkup, shown in `/xsite` and by the tool `xsite_health`:
 
-- every list could be read, and none that was full is suddenly empty: xSiTe can change without giving an error
+- every list could be read, and nothing collapsed: titles, dates, texts, forum posts and files are counted each time,
+  because xSiTe can change without giving an error. What suddenly disappears is kept for a week before it is believed
 - every file was saved and its text could be taken out
 - words taken from each module's files are found again by search
 
-A new problem is sent to Telegram once and stays in `/xsite` until it is solved. Answers made from a reading older than
+A new problem is sent to Telegram once, whoever asked for the refresh, and stays in `/xsite` until it is solved. Answers made from a reading older than
 36 hours start with a note that says so. **No Monday message means that the server itself is down.**
 
 What it cannot read: videos, and interactive lessons, because opening one marks it as viewed. Search gives their address.

@@ -1,11 +1,12 @@
 // Everything the tool can do, in one place. The MCP and Telegram layers only call these.
 import { readdir, readFile, stat } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { activity, tasks } from '../core/agenda.js';
 import { SNAPSHOT_DIR, XsiteError } from '../core/config.js';
 import { filePath, listFiles, outline, readText } from '../core/files.js';
 import { fileTitles, findFiles } from '../core/find.js';
 import { index } from '../core/forums.js';
-import { checkup, failedRefresh, healthReport, prepare, staleness } from '../core/health.js';
+import { checkup, failedRefresh, healthReport, markTold, prepare, staleness } from '../core/health.js';
 import { findModule, readBrief, readOverview, readThread } from '../core/library.js';
 import { isCurrent } from '../core/modules.js';
 import { evict, evictedId, keepDays, used } from '../core/retention.js';
@@ -126,15 +127,17 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
   let running; // The refresh under way.
   let last; // How the newest refresh ended.
   function startRefresh() {
-    running ??= inTurn(() => signedIn(async () => {
-      await xsite.snapshot({ snapshotDir: root });
-      const { failed } = await xsite.allForums({ snapshotDir: root });
-      const downloads = await xsite.download({ snapshotDir: root });
-      const prepared = await gather(downloads);
-      const { problems, fresh } = await checkup({ root, downloads, failedForums: failed, prepared, now: now() });
-      if (days) await clearOldFiles();
+    // Each step signs in by itself if it must: running the first ones twice would make new posts look old.
+    running ??= inTurn(async () => {
+      const taken = await signedIn(() => xsite.snapshot({ snapshotDir: root }));
+      const { failed } = await signedIn(() => xsite.allForums({ snapshotDir: root }));
+      const downloads = await signedIn(() => xsite.download({ snapshotDir: root }));
+      const prepared = await signedIn(() => gather(downloads));
+      const { problems, fresh } = await checkup({ root, modules: taken?.modules, downloads, failedForums: failed, prepared, now: now() });
+      // Files that stay a day longer are no reason to call the reading failed.
+      if (days) await clearOldFiles().catch(error => console.error(`Old files were not cleared: ${error.message}`));
       return { at: now(), problems, fresh };
-    })).then(
+    }).then(
       done => (last = { state: 'done', ...done }),
       async error => {
         const message = error instanceof XsiteError ? error.message : 'The refresh failed.';
@@ -144,6 +147,11 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
       },
     ).finally(() => { running = undefined; });
     return running;
+  }
+
+  // Waiting for a whole refresh would take longer than a caller waits.
+  function notDuringRefresh() {
+    if (running) throw new XsiteError('BUSY', 'xSiTe is being read right now, new files and forums included. Try again in a minute.');
   }
 
   let signing; // { asked, done, answer, said }
@@ -182,7 +190,11 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
       dated(readBrief(String(module ?? ''), part, Math.max(0, Number(offset) || 0), root)),
     search: input => dated(search(input, root)),
     hints: ({ module }) => dated(hints({ module: String(module ?? '') }, root)),
-    health: () => healthReport(root, now()),
+    // `told`: problems that the owner has now heard about.
+    async health({ told } = {}) {
+      if (Array.isArray(told)) await markTold(told.map(String), root);
+      return healthReport(root, now());
+    },
     // Files from every module that match a person's words, for buttons on Telegram.
     async find({ query }) {
       const found = [];
@@ -199,8 +211,17 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
     },
     files: async ({ module }) => listFiles(await moduleFolder(module)),
     async read({ module, file, offset = 0, pages, outline: short }) {
-      const { folder, name } = await available(module, file);
-      const text = await (short ? outline(folder, name) : readText(folder, name, Math.max(0, Number(offset) || 0), pages));
+      const folder = await moduleFolder(module);
+      const { name, path } = await locate(folder, file);
+      const take = () => short ? outline(folder, name) : readText(folder, name, Math.max(0, Number(offset) || 0), pages);
+      // The text of a cleared file is still here, so reading it needs neither xSiTe nor a sign-in.
+      const text = await take().catch(async error => {
+        if (error.code !== 'NO_SUCH_FILE') throw error;
+        await available(basename(folder), name);
+        return take();
+      });
+      await used(path);
+      await shelf.opened(folder, name).catch(() => {});
       const title = (await fileTitles(folder)).find(entry => entry.name === name)?.title ?? name;
       const plain = value => value.toLowerCase().replace(/\.[a-z0-9]+$/, '').replace(/[^a-z0-9]+/g, '');
       return plain(title) === plain(name) ? text : `On xSiTe this is titled "${title}".\n${text}`;
@@ -250,12 +271,12 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
       const waited = new Promise(resolve => { timer = setTimeout(resolve, patience, { state: 'running' }); });
       return Promise.race([job, waited]).finally(() => clearTimeout(timer));
     },
-    download: ({ module }) => inTurn(() => signedIn(async () => {
+    download: async ({ module }) => notDuringRefresh() ?? inTurn(() => signedIn(async () => {
       const id = /_(\d+)$/.exec(String(module ?? ''))?.[1]; // A folder name, from /files.
       const done = await xsite.download({ ...(id ? { moduleId: id } : { match: String(module ?? '') }), snapshotDir: root });
       return done.map(({ folder, ...entry }) => entry);
     })),
-    forums: ({ module }) => inTurn(() => signedIn(async () =>
+    forums: async ({ module }) => notDuringRefresh() ?? inTurn(() => signedIn(async () =>
       index(await xsite.forums({ match: String(module ?? ''), snapshotDir: root }), 40))),
 
     // For the owner only.

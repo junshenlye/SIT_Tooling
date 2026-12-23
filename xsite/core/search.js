@@ -1,6 +1,6 @@
 // Works on what is already on disk. `search` finds words; `hints` finds what was said about assessment.
 // Both answer with short excerpts and where they came from, so a model reads a few lines and not whole files.
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { addressOf } from './catalog.js';
 import { SNAPSHOT_DIR, XsiteError } from './config.js';
@@ -9,13 +9,12 @@ import { pagesOf } from './files.js';
 import { fileTitles } from './find.js';
 import { threads } from './forums.js';
 import { findModule } from './library.js';
-import { line, when } from './text.js';
+import { line, readJson, when } from './text.js';
 
 const EXCERPT = 220;
 const COMMON = new Set(['a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'do', 'does', 'for', 'from', 'how', 'i', 'in',
   'is', 'it', 'my', 'of', 'on', 'or', 'the', 'to', 'what', 'when', 'where', 'which', 'with']);
 
-const json = file => readFile(file, 'utf8').then(JSON.parse, () => null);
 const tokens = text => String(text ?? '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 const nameOf = folder => basename(folder).replace(/_\d+$/, '').replaceAll('-', ' ');
 // The code alone, when only one module has it.
@@ -25,7 +24,7 @@ const shortNames = folders => new Map(folders.map(folder => [folder,
 
 // Everything readable in one module. Parts of one thing (pages of a file, posts of a thread) share a `source`.
 async function* entries(folder) {
-  const data = await json(join(folder, 'data.json'));
+  const data = await readJson(join(folder, 'data.json'));
   const items = name => data?.sections?.[name]?.items ?? [];
   for (const item of items('assignments')) {
     yield { kind: 'assignment', source: `assignment "${line(item.title)}", due ${when(item.due)}`, title: item.title,
@@ -55,7 +54,7 @@ async function* entries(folder) {
     for (const { label, text } of pages) yield { kind: 'file', source: `file "${name}"${same ? '' : ` titled "${title}"`}`,
       part: label, title: `${name} ${title}`, text };
   }
-  const forums = await json(join(folder, 'forums.json'));
+  const forums = await readJson(join(folder, 'forums.json'));
   for (const topic of forums?.topics ?? []) {
     for (const thread of threads(topic)) {
       const source = `forum thread ${thread.id} "${line(thread.first.subject)}"`;
