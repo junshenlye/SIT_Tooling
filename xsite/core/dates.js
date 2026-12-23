@@ -157,7 +157,7 @@ const LONG = 160;
 export function excerpt(text, from = 0, most = LONG) {
   if (text.length <= most) return text;
   const start = Math.max(0, Math.min(from - Math.floor(most * 0.6), text.length - most));
-  return `${start ? '…' : ''}${text.slice(start, start + most).trim()}${start + most < text.length ? '…' : ''}`;
+  return `${start ? '…' : ''}${text.slice(start, start + most).trim()}${start + most < text.length ? '…' : ''}`.toWellFormed();
 }
 
 // A line that is little more than a date says nothing without the line before it. "4 2 Sep Knots" is a row of a table.

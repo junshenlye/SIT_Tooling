@@ -6,6 +6,7 @@ import { when } from '../core/text.js';
 
 const button = (text, data) => ({ text, callback_data: data });
 export const COMMANDS = [
+  { command: 'todo', description: 'What is due, and what it needs' },
   { command: 'files', description: 'Your lecture notes, labs and briefs' },
   { command: 'xsite', description: 'Sign in or refresh xSiTe' },
   { command: 'clear', description: 'Empty this chat' },
@@ -18,7 +19,7 @@ const PAGE = 20;
 const CODE_TIME = 3 * 60_000;
 // The end of a name often tells two apart, so the middle is what goes.
 const short = (text, most = 40) => text.length > most ?
-  `${text.slice(0, Math.ceil(most * 0.55))}…${text.slice(-Math.floor(most * 0.45) + 1)}` : text;
+  `${text.slice(0, Math.ceil(most * 0.55))}…${text.slice(-Math.floor(most * 0.45) + 1)}`.toWellFormed() : text;
 const codeOf = module => /^[A-Z]{2,4}\d{4}[A-Z]?/.exec(module ?? '')?.[0];
 // The two innermost folders on xSiTe, which say the most.
 const place = folder => {
@@ -38,7 +39,38 @@ function listing(files, start = 0) {
   });
   return { sorted, text: lines.join('\n') };
 }
-const OLD = 'That button has expired. Send /files, or type what you want.';
+// What to do, numbered as the tick buttons are. One message holds only so much, so the rest is counted.
+function todoList(found) {
+  const shown = [];
+  const age = found.days > 1 ? ` That is ${found.days} days ago: send /xsite.` : '';
+  let text = `To do. xSiTe was last read ${found.taken ? when(found.taken) : 'never'}.${age}\nEmail and lectures are not included.`;
+  if (found.gaps.length) text += `\nNot read last time: ${short(found.gaps.join(', '), 200)}.`;
+  if (found.damaged) text += '\nWhat Claude saved cannot be read, so it is missing here. It has to be fixed on the server.';
+  const groups = [['Past due', found.late], ['This week', found.week], ['Later', found.later], ['No date', found.undated]];
+  for (const [name, items] of groups.filter(([, items]) => items.length)) {
+    text += `\n\n${name}`;
+    let count = 0;
+    for (const item of items) {
+      const row = `\n${shown.length + 1}. ${item.date ? `${item.date}: ` : ''}${short(item.title, 70)} (${short(item.label, 30)})` +
+        `${item.needs ? `\n    ${short(item.needs, 150)}` : ''}${(item.notes ?? []).slice(0, 2).map(note => `\n    ⚠ ${short(note, 150)}`).join('')}`;
+      if (text.length + row.length > 3300 || shown.length >= 40) break;
+      text += row;
+      shown.push(item);
+      count += 1;
+    }
+    if (count < items.length) text += `\n… and ${items.length - count} more`;
+  }
+  if (!groups.some(([, items]) => items.length)) text += '\n\nNothing to do that I know of.';
+  const rest = [[found.practice, 'for practice'], [found.marked, 'with a mark already'], [found.other, 'in modules outside this trimester']].filter(([many]) => many);
+  if (rest.length) text += `${found.undated.length ? '' : '\n\nNo date'}\nNot shown: ${rest.map(entry => entry.join(' ')).join(', ')}.`;
+  if (found.unchecked) {
+    text += `\n\n${found.unchecked} date${found.unchecked > 1 ? 's' : ''} found in announcements and files ${found.unchecked > 1 ? 'are' : 'is'} not checked. ` +
+      `Ask Claude about ${found.unchecked > 1 ? 'them' : 'it'}.`;
+  }
+  return { text, shown };
+}
+const inRows = (all, size) => Array.from({ length: Math.ceil(all.length / size) }, (_, i) => all.slice(i * size, i * size + size));
+const OLD = 'That button has expired. Send /todo or /files, or type what you want.';
 // What the server says to a model is not what the owner needs to read.
 const PLAIN = {
   LOGIN_REQUIRED: 'Signed out. Tap Sign in.',
@@ -96,7 +128,7 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
       const choices = has.map(at => button(`${unit} ${at}`,
         `pick|${keep({ words: rest.replace(new RegExp(`\\b${unit}\\b`), `${unit} ${at}`), module: only, from: 0 })}`));
       return menu(chat, message, `📘 ${label}\n\nNo file for ${unit} ${number} on xSiTe. It has these:`,
-        Array.from({ length: Math.ceil(choices.length / 3) }, (_, i) => choices.slice(i * 3, i * 3 + 3)));
+        inRows(choices, 3));
     }
     if (!found.total) {
       return say(chat, /^(hi|hello|hey|help|thanks|thank you|ok|start)\b/i.test(words) ? HELP :
@@ -193,6 +225,28 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
         last.state === 'done' ? `\nLast read: ${when(last.at)}` : `\n${refreshWords(last)}`;
       await menu(chat, waiting, `xSiTe: ${auto ? 'Signed out for now. It signs in by itself when there is something to read.' : PLAIN[error] ?? words + (message ? `\n${message}` : '')}${read}`,
         state === 'busy' ? [] : [[out && !auto ? button('Sign in', 'signin') : button('Refresh', 'refresh')]]);
+    },
+    async todo(chat, _, message) {
+      const found = await xsite.todo({});
+      const { text, shown } = todoList(found);
+      const ticks = shown.map(({ key }, i) => button(`✓ ${i + 1}`, `tick|${keep({ key, on: true })}`));
+      const files = shown.flatMap(({ module, file, label }, i) => file ?
+        [button(`📄 ${i + 1}`, `get|${keep({ module, file, where: label })}`)] : []);
+      await menu(chat, message, text, [...inRows(ticks, 5), ...inRows(files, 5),
+        ...(found.ticked.length ? [[button(`Ticked off (${found.ticked.length})`, 'ticked')]] : [])]);
+    },
+    // Only this bot can tick: the server refuses a model.
+    async tick(chat, key, message) {
+      const entry = buttons.get(key);
+      if (!entry) return say(chat, OLD);
+      await xsite.tick(entry);
+      await actions[entry.on ? 'todo' : 'ticked'](chat, undefined, message);
+    },
+    async ticked(chat, _, message) {
+      const { ticked } = await xsite.todo({});
+      await menu(chat, message, ticked.length ? 'Ticked off. Tap one to put it back.' : 'Nothing is ticked off.', [
+        ...ticked.map(({ key, title, label }) => [button(short(`↩ ${codeOf(label) ? `${label} · ` : ''}${title}`), `tick|${keep({ key, on: false })}`)]),
+        [button('‹ Back', 'todo')]]);
     },
     async files(chat, _, message) {
       const { saved, recent, modules } = await xsite.shelf({});

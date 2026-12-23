@@ -1,7 +1,7 @@
 // Everything the tool can do, in one place. The MCP and Telegram layers only call these.
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { activity, tasks } from '../core/agenda.js';
+import { activity, agenda, outlook, tasks } from '../core/agenda.js';
 import { SNAPSHOT_DIR, XsiteError } from '../core/config.js';
 import { filePath, listFiles, outline, readText } from '../core/files.js';
 import { countedIn, fileTitles, findFiles, numbersIn, rankFiles, repair, vocabulary } from '../core/find.js';
@@ -247,6 +247,7 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
     tasks: ({ module } = {}) => dated(tasks(root, now(), { ...(module && { module: String(module) }) })),
     // Writes down work with a quote for each claim. It can add and correct, never tick off or remove.
     save: input => todo.save(input),
+    todo: () => outlook(root, now()),
     activity: () => dated(activity(root, now())),
     module: ({ module, part, offset = 0 }) =>
       dated(readBrief(String(module ?? ''), part, Math.max(0, Number(offset) || 0), root)),
@@ -354,6 +355,11 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
       index(await xsite.forums({ match: String(module ?? ''), snapshotDir: root }), 40))),
 
     // For the owner only.
+    async tick({ key, on }) {
+      if (typeof key !== 'string' || typeof on !== 'boolean') throw new XsiteError('INVALID_REQUEST', 'Give `key` and `on`.');
+      const all = on && !/^t\d+$/.test(key) ? await agenda(root, now()) : null;
+      return todo.tick(key, on, all && [...all.tasks, ...all.undated].find(item => item.key === key));
+    },
     async login() {
       signing ??= startSignIn();
       return Promise.race([signing.asked, signing.done]);

@@ -3,7 +3,7 @@ import { readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { trimesters } from './catalog.js';
 import { SNAPSHOT_DIR, XsiteError } from './config.js';
-import { dayOf, deadlines, excerpt, showDay, topics } from './dates.js';
+import { dayOf, deadlines, excerpt, showDay, startOf, topics } from './dates.js';
 import { threads } from './forums.js';
 import { findModule } from './library.js';
 import { shortNames } from './search.js';
@@ -54,7 +54,10 @@ function joined(saved, items, place, sources, now) {
   return { own, days: [...own?.at ? daysOf(own.at) : [], ...[saved, ...saved.history].map(({ due }) => due).filter(Boolean)],
     finished: Boolean(own?.finished && alike), entry: { ...place, key: saved.id, id: saved.id, saved: true, kind: own?.kind ?? 'saved', title: saved.title,
       at: known.length ? Math.min(...ahead.length ? ahead : [at ?? Math.max(...known)]) : null, date: own?.at ? dueText(own.at) : saved.due ? quotedText(saved) : 'No date',
-      source: saved.source, needs: saved.needs, notes } };
+      source: saved.source, needs: saved.needs, notes,
+      // The newest copy of the file it is from.
+      file: saved.source.kind === 'file' ? sources.find(({ kind, id, title }) => kind === 'file' && (saved.source.id === null ? title === saved.source.title :
+        String(id) === String(saved.source.id)))?.title : undefined } };
 }
 
 // Everything to do, from what is on the disk. `module` is part of one module's name.
@@ -158,6 +161,20 @@ const doubts = date => [!date.sure && !date.wrong && 'year assumed', date.wrong 
 const span = ({ day, end }) => `${showDay(day)}${end ? ` to ${showDay(end)}` : ''}`;
 export const needsText = ({ needs }) => needs.map(({ what, value }) => `${what}: ${value}`).join('; ');
 const count = list => [...Map.groupBy(list, entry => entry.short)].map(([name, all]) => `${name}: ${all.length}`).join(', ');
+
+// The same in groups, for Telegram. "This week" is today and the seven days after it.
+export async function outlook(root = SNAPSHOT_DIR, now = Date.now()) {
+  const { taken, gaps, damaged, tasks: list, undated, dates, ticked } = await agenda(root, now);
+  const slim = task => ({ key: task.key, module: task.folder, label: task.short, title: task.title, ...(task.date && { date: task.date }),
+    ...(task.needs?.length && { needs: needsText(task) }), ...(task.notes.length && { notes: task.notes }), ...(task.file && { file: task.file }) });
+  const until = startOf(dayOf(now)) + 8 * DAY;
+  const many = why => undated.filter(item => item.why === why).length;
+  return { taken, days: taken ? Math.floor((now - taken) / DAY) : null, gaps, damaged: Boolean(damaged),
+    late: list.filter(task => task.at < now && (task.saved || task.at >= now - 7 * DAY)).map(slim),
+    week: list.filter(task => task.at >= now && task.at < until).map(slim), later: list.filter(task => task.at >= until).map(slim),
+    undated: undated.filter(item => !item.why).map(slim), practice: many('practice'), marked: many('marked'), other: many('other'),
+    unchecked: dates.length, ticked: ticked.slice(0, 20).map(({ key, title, short }) => ({ key, title, label: short })) };
+}
 
 // The same as text for a model: short, or everything about one module.
 export async function tasks(root = SNAPSHOT_DIR, now = Date.now(), { module } = {}) {

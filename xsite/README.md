@@ -9,7 +9,7 @@ from Telegram. It only reads xSiTe.
 | `server/` | owns the browser and the saved session; everything goes through `service.js` |
 | `client/` | how the other layers reach the server |
 | `mcp/` | tools for a model: read, and put files under Saved; never sign in or post |
-| `telegram/` | your controls: `/files` and `/xsite`, the sign-in code, the daily reading |
+| `telegram/` | your controls: `/todo`, `/files` and `/xsite`, the sign-in code, the daily reading |
 | `cli/` | the same reading from a terminal |
 
 [`deploy/`](../deploy/README.md) runs it as a service with a Claude connector. The rest of this page runs it on
@@ -36,6 +36,10 @@ folder it is in, and many answers are split by module first.
 
 It looks in the newest trimester first. To narrow it further, pick favourites under `/files` > Choose favourites: a tap on
 the heart adds or removes a module. Everything else stays under Other modules.
+
+`/todo` shows what is due this week, later and without a date, with what each saved item needs. Tap `✓ 2` to tick off number 2;
+`Ticked off` puts it back; `📄 2` sends the file it is from. Only you can tick, not Claude. See
+[What there is to do](#what-there-is-to-do).
 
 `/clear` empties the chat, the booking bot's messages included. Files stay on the server. Telegram does not let a bot
 delete messages over two days old.
