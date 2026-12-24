@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { ORDER } from '../core/catalog.js';
 import { XsiteError } from '../core/config.js';
 import { when } from '../core/text.js';
+import { uploads } from './upload.js';
 
 const button = (text, data) => ({ text, callback_data: data });
 export const COMMANDS = [
@@ -18,7 +19,7 @@ const PAGE = 20;
 const CODE_TIME = 3 * 60_000;
 // The end of a name often tells two apart, so the middle is what goes.
 const short = (text, most = 40) => text.length > most ?
-  `${text.slice(0, Math.ceil(most * 0.55))}…${text.slice(-Math.floor(most * 0.45) + 1)}` : text;
+  `${text.slice(0, Math.ceil(most * 0.55))}…${text.slice(-Math.floor(most * 0.45) + 1)}`.toWellFormed() : text;
 const codeOf = module => /^[A-Z]{2,4}\d{4}[A-Z]?/.exec(module ?? '')?.[0];
 // The two innermost folders on xSiTe, which say the most.
 const place = folder => {
@@ -38,6 +39,7 @@ function listing(files, start = 0) {
   });
   return { sorted, text: lines.join('\n') };
 }
+const inRows = (all, size) => Array.from({ length: Math.ceil(all.length / size) }, (_, i) => all.slice(i * size, i * size + size));
 const OLD = 'That button has expired. Send /files, or type what you want.';
 // What the server says to a model is not what the owner needs to read.
 const PLAIN = {
@@ -53,7 +55,7 @@ const refreshWords = result => result.state === 'running' ? 'xSiTe is taking ver
   result.error === 'WAITING_FOR_CODE' ? 'xSiTe needs your Authenticator code to sign in: /xsite' :
   `Refresh failed: ${result.message}`;
 
-export function createBot({ telegram, xsite, userId, now = Date.now, report = () => {},
+export function createBot({ telegram, xsite, userId, download, now = Date.now, report = () => {},
   pause = () => delay(30_000) }) {
   const buttons = new Map(); // Short keys, because a button holds only 64 bytes.
   let count = 0;
@@ -78,7 +80,7 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
   async function menu(chat, message, text, rows) {
     if (message === undefined) return say(chat, text, rows);
     await telegram('editMessageText', { chat_id: chat, message_id: message, text,
-      reply_markup: { inline_keyboard: rows } }).catch(() => say(chat, text, rows));
+      reply_markup: { inline_keyboard: rows ?? [] } }).catch(() => say(chat, text, rows));
   }
   const fileButton = (entry, number, words) => {
     const code = entry.label && codeOf(entry.module);
@@ -96,7 +98,7 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
       const choices = has.map(at => button(`${unit} ${at}`,
         `pick|${keep({ words: rest.replace(new RegExp(`\\b${unit}\\b`), `${unit} ${at}`), module: only, from: 0 })}`));
       return menu(chat, message, `📘 ${label}\n\nNo file for ${unit} ${number} on xSiTe. It has these:`,
-        Array.from({ length: Math.ceil(choices.length / 3) }, (_, i) => choices.slice(i * 3, i * 3 + 3)));
+        inRows(choices, 3));
     }
     if (!found.total) {
       return say(chat, /^(hi|hello|hey|help|thanks|thank you|ok|start)\b/i.test(words) ? HELP :
@@ -104,7 +106,7 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     }
     const go = (text, to) => button(text, `pick|${keep({ words, module, from, all, ...to })}`);
     const rest = found.elsewhere ? [[go(`Other modules (${found.elsewhere})`, { all: true, from: 0 })]] : [];
-    const close = found.loose ? 'No exact match. Closest' : null;
+    const close = found.taken ? `Nothing for "${short(words)}". Closest, for "${short(found.taken)}"` : found.loose ? 'No exact match. Closest' : null;
     if (!module && found.total > found.files.length && found.modules.length > 1) {
       return menu(chat, message, `${close ? `${close}: ` : ''}${found.total} files for "${short(words)}". Which module?`,
         [...found.modules.map(entry => [go(`${short(entry.label, 34)} (${entry.count})`, { module: entry.module })]), ...rest]);
@@ -280,6 +282,8 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
     },
   };
 
+  Object.assign(actions, uploads({ xsite, download, buttons, keep, menu, button, expired: chat => say(chat, OLD) }));
+
   const busy = new Set();
   async function handle(update) {
     const press = update.callback_query;
@@ -310,6 +314,7 @@ export function createBot({ telegram, xsite, userId, now = Date.now, report = ()
         return await signedIn(chat);
       }
       if (!press && text.startsWith('/')) kind = text.slice(1).split(/[\s@]/)[0];
+      else if (message.document && !press) [kind, value] = ['document', keep({ document: message.document, caption: message.caption })];
       else if (!press) [kind, value] = text ? ['find', text] : ['start'];
       const action = Object.hasOwn(actions, kind) ? actions[kind] : kind === 'x' ? null : actions.start;
       const once = `${kind}|${value}`;

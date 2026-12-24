@@ -89,7 +89,7 @@ test('no modules at all is a problem and not a good reading', async () => {
   await service.refresh();
   site.none = true;
   for (let day = 0; day < 3; day += 1) assert.match((await later()).problems.join(), /listed no modules/);
-  assert.match(await service.tasks(), /^NOTE/);
+  assert.match(await service.activity(), /^NOTE/);
   assert.doesNotMatch(await service.health(), /^Working\./);
 });
 
@@ -141,7 +141,7 @@ for (const name of ['.health.json', 'data.json', '.saved.json', 'forums.json', '
     const path = { '.health.json': join(root, name), '.saved.json': join(folder, 'files', name),
       '.text': join(folder, 'files', '.text', 'Week 1 Lab.txt.json') }[name] ?? join(folder, name);
     await writeFile(path, '{"half');
-    for (const ask of ['tasks', 'activity', 'health']) await service[ask]({});
+    for (const ask of ['activity', 'health']) await service[ask]({});
     await service.search({ query: 'binary' });
     assert.deepEqual((await later()).problems, []);
     assert.deepEqual((await readdir(join(folder, 'files'))).filter(file => !file.startsWith('.')), files);
@@ -169,7 +169,7 @@ test('a first refresh that fails still says how old the lists are', async () => 
   now += 30 * DAY;
   site.error = new XsiteError('LOGIN_REQUIRED', 'Not signed in.');
   await service.refresh();
-  assert.match(await service.tasks(), /^NOTE: xSiTe was last read/);
+  assert.match(await service.activity(), /^NOTE: xSiTe was last read/);
 });
 
 test('a problem that is solved is gone', async () => {
@@ -187,7 +187,7 @@ test('answers from an old reading say so, and a failed refresh is reported', asy
   site.error = new XsiteError('PORTAL_UNAVAILABLE', 'Could not reach xSiTe.');
   now += 2 * DAY;
   await service.refresh();
-  for (const answer of [service.search({ query: 'binary' }), service.tasks(), service.module({ module: 'programming' })]) {
+  for (const answer of [service.search({ query: 'binary' }), service.activity(), service.module({ module: 'programming' })]) {
     assert.match(await answer, /^NOTE: xSiTe was last read/);
   }
   assert.match(await service.health(), /last refresh failed: Could not reach xSiTe/);
@@ -270,5 +270,5 @@ test('a checkup dated in the future, from a wrong clock, does not hide that the 
   const path = join(root, '.health.json');
   await writeFile(path, JSON.stringify({ ...JSON.parse(await readFile(path, 'utf8')), good: now + 365 * DAY }));
   now += 10 * DAY;
-  assert.match(await service.tasks(), /^NOTE: xSiTe was last read/);
+  assert.match(await service.activity(), /^NOTE: xSiTe was last read/);
 });

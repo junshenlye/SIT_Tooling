@@ -3,7 +3,7 @@ import { readFile, rename, writeFile } from 'node:fs/promises';
 
 export const when = date => date ? new Date(date).toLocaleString('en-SG', {
   timeZone: 'Asia/Singapore', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
-  hour: '2-digit', minute: '2-digit', hour12: false,
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 }) : 'no date';
 
 export const line = value => String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -18,9 +18,9 @@ export async function write(file, data) {
 }
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—',
-  hellip: '…', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”' };
+  hellip: '…', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', lrm: '', rlm: '' };
 
-const decode = value => value.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (whole, name) => {
+export const decode = value => value.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (whole, name) => {
   if (name[0] !== '#') return ENTITIES[name.toLowerCase()] ?? whole;
   const code = name[1].toLowerCase() === 'x' ? parseInt(name.slice(2), 16) : Number(name.slice(1));
   return code <= 0x10ffff ? String.fromCodePoint(code) : whole;

@@ -1,10 +1,11 @@
 // Everything the tool can do, in one place. The MCP and Telegram layers only call these.
 import { readdir, readFile, stat } from 'node:fs/promises';
-import { basename } from 'node:path';
-import { activity, tasks } from '../core/agenda.js';
+import { basename, extname, join } from 'node:path';
+import { activity } from '../core/activity.js';
+import { addFile, checked, dropFile, sortOut, typeOf, withoutNames } from '../core/added.js';
 import { SNAPSHOT_DIR, XsiteError } from '../core/config.js';
 import { filePath, listFiles, outline, readText } from '../core/files.js';
-import { countedIn, fileTitles, findFiles, numbersIn, rankFiles } from '../core/find.js';
+import { countedIn, fileTitles, findFiles, numbersIn, rankFiles, repair, vocabulary } from '../core/find.js';
 import { PAGE, checkFinding, createSearchLog } from '../core/finding.js';
 import { index } from '../core/forums.js';
 import { checkup, failedRefresh, healthReport, markTold, prepare, staleness } from '../core/health.js';
@@ -15,12 +16,14 @@ import * as session from '../core/session.js';
 import { hints, search } from '../core/search.js';
 import { trimesters } from '../core/catalog.js';
 import { createShelf } from '../core/shelf.js';
+import { isTranscript, NOTE } from '../core/transcript.js';
 import { folderFor } from '../core/snapshot.js';
 
 const CODE_WAIT = 3 * 60_000;
 const SEND_LIMIT = 48 * 1024 * 1024; // Telegram refuses bigger documents from a bot.
 
-export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date.now, patience = 45_000, auto, days = keepDays() } = {}) {
+export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date.now, patience = 45_000, auto, days = keepDays(),
+  transcripts = process.env.XSITE_TRANSCRIPTS === '1' } = {}) {
   const shelf = createShelf(root, now);
   const searches = createSearchLog(root, now);
   // One browser at a time: two would write the saved session and the snapshot over each other.
@@ -70,13 +73,18 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
     if (titled.length === 1 && !(await listFiles(folder)).some(name => name.toLowerCase() === asked)) {
       return filePath(folder, titled[0].name);
     }
+    let part; // "week 5 lecture" is a part of a transcript's name, but it can also mean the slides.
     try {
-      return await filePath(folder, file);
+      const found = await filePath(folder, file);
+      if (!isTranscript(found.name) || asked.includes('transcript') || asked === found.name.toLowerCase()) return found;
+      part = found;
+      throw new XsiteError('NO_SUCH_FILE', 'Not by its name alone.');
     } catch (error) {
       if (error.code !== 'NO_SUCH_FILE') throw error;
       const all = await findFiles(folder, file);
       const top = all.filter(entry => entry.score === all[0].score);
       const best = all.length === 1 || (top.length === 1 && top[0].sure) ? top : all; // Otherwise the caller chooses.
+      if (!best.length && part) return part;
       if (!best.length) throw error;
       if (best.length > 1) {
         throw new XsiteError('SEVERAL_FILES', `Several files match: ${best.slice(0, 15).map(entry => entry.title).join(', ')}`);
@@ -212,6 +220,14 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
     return { loose: !exact.length, fitting: (exact.length ? exact : found).sort((a, b) => b.score - a.score)
       .map(({ loose, ...entry }) => entry) };
   }
+  // As `rank`, and when nothing fits, again without typing mistakes and extra words. `taken` is what was looked for then.
+  function look(shown, query, only) {
+    const first = rank(shown, query, only);
+    if (first.fitting.length) return first;
+    shown.known ??= [...shown.files].reduce((known, [folder, list]) => vocabulary(list, label(folder), known), new Map());
+    const taken = repair(query, shown.known);
+    return taken ? { ...rank(shown, taken, only), loose: true, taken } : first;
+  }
   // Nothing for "1103 week 6": the weeks that this one module does have, or null when the words fit several modules.
   function missing(shown, query, only) {
     const asked = countedIn(query);
@@ -228,13 +244,12 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
   async function tryFinding() {
     const shown = await library();
     const files = [...shown.files].flatMap(([module, list]) => list.map(file => ({ module, file: file.name, title: file.shown.title })));
-    return checkFinding({ files, rank: (query, only) => rank(shown, query, only).fitting, log: searches, now: now() });
+    return checkFinding({ files, rank: (query, only) => look(shown, query, only).fitting, log: searches, now: now() });
   }
 
   return {
     // Reading what is already on disk.
     overview: () => dated(readOverview(root)),
-    tasks: () => dated(tasks(root, now())),
     activity: () => dated(activity(root, now())),
     module: ({ module, part, offset = 0 }) =>
       dated(readBrief(String(module ?? ''), part, Math.max(0, Number(offset) || 0), root)),
@@ -250,7 +265,7 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
     async find({ query, module, from = 0, all = false }) {
       const only = module && basename(await moduleFolder(module));
       const shown = await library();
-      const { loose, fitting } = rank(shown, query, only);
+      const { loose, fitting, taken } = look(shown, query, only);
       const near = fitting.filter(entry => shown.focus.has(entry.module));
       const best = only || all || !near.length ? fitting : near;
       if (!best.length) await searches.nothing(String(query)).catch(() => {});
@@ -258,9 +273,9 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
       for (const { module: folder, label: name } of best) {
         modules.set(folder, { module: folder, label: name, count: (modules.get(folder)?.count ?? 0) + 1 });
       }
-      return { loose, total: best.length, elsewhere: fitting.length - best.length, modules: [...modules.values()],
+      return { loose, ...(taken && { taken }), total: best.length, elsewhere: fitting.length - best.length, modules: [...modules.values()],
         files: best.slice(from, from + PAGE).map(({ score, ...entry }) => entry),
-        ...(!best.length && { missing: missing(shown, query, only) }) };
+        ...(!best.length && { missing: missing(shown, taken ?? query, only) }) };
     },
     files: async ({ module }) => listFiles(await moduleFolder(module)),
     async read({ module, file, offset = 0, pages, outline: short }) {
@@ -277,7 +292,8 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
       await shelf.opened(folder, name).catch(() => {});
       const title = (await fileTitles(folder)).find(entry => entry.name === name)?.title ?? name;
       const plain = value => value.toLowerCase().replace(/\.[a-z0-9]+$/, '').replace(/[^a-z0-9]+/g, '');
-      return plain(title) === plain(name) ? text : `On xSiTe this is titled "${title}".\n${text}`;
+      const said = isTranscript(name) ? `${text}\n\n${NOTE}` : text;
+      return plain(title) === plain(name) ? said : `On xSiTe this is titled "${title}".\n${said}`;
     },
     thread: ({ module, thread }) => readThread(module, thread, root),
     // What /files shows. `module` in each answer is the folder name, which names one module exactly.
@@ -317,7 +333,7 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
     async file({ module, file, words }) {
       const { folder, name, path } = await available(module, file);
       if (words) {
-        const place = rank(await library(), words, basename(folder)).fitting.findIndex(entry => entry.file === name);
+        const place = look(await library(), words, basename(folder)).fitting.findIndex(entry => entry.file === name);
         if (place >= 0) await searches.found(String(words), basename(folder), name, place).catch(() => {});
       }
       if ((await stat(path)).size > SEND_LIMIT) throw new XsiteError('TOO_LARGE', `${name} is too large to send.`);
@@ -351,6 +367,30 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
       const current = signing;
       current.answer(String(code ?? ''));
       return current.done;
+    },
+    // A transcript that the owner sent. The caption says the module and what it is; without a clear module it asks.
+    // With nothing given it only says whether it takes transcripts. An experiment, so off unless it is switched on.
+    async addfile({ name, caption, data, module }) {
+      if (!transcripts) throw new XsiteError('EXPERIMENT_OFF', 'Reading lecture transcripts is an experiment and is switched off.');
+      if (name === undefined && data === undefined) return { state: 'ready' };
+      const bytes = checked(name, data);
+      const terms = trimesters((await folders()).sort());
+      const modules = [...terms].sort(([, a], [, b]) => b.current - a.current || b.order - a.order)
+        .map(([folder, { current }]) => ({ module: folder, label: named(folder, terms), current }));
+      if (module !== undefined && !terms.has(module)) throw new XsiteError('NO_SUCH_MODULE', 'That module is not here.');
+      const own = basename(String(name), extname(name));
+      const found = sortOut(caption || own, modules, module);
+      if (!found.module || (!caption && !module)) {
+        const likely = caption && found.likely.length ? found.likely : modules;
+        return { state: 'ask', modules: likely.slice(0, 50).map(({ current, ...entry }) => entry) };
+      }
+      const title = found.title && caption ? found.title : withoutNames(sortOut(own, modules, found.module).title);
+      const done = await addFile(join(root, found.module), { title, type: typeOf(name), bytes, now: now() });
+      return { ...done, module: found.module, label: named(found.module, terms) };
+    },
+    async dropfile({ module, file }) {
+      if (!(await folders()).includes(module)) throw new XsiteError('NO_SUCH_MODULE', 'That module is not here.');
+      return dropFile(join(root, module), file);
     },
     // A message for the owner from the automatic sign-in, if one is waiting.
     notice: async ({ seen }) => (await auto?.notice(seen)) ?? null,

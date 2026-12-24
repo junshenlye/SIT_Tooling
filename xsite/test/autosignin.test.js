@@ -79,7 +79,7 @@ test('a refresh signs in, and a status check only looks', async () => {
   const second = setup();
   const { state, auto } = await second.service.status();
   assert.deepEqual([state, auto, second.sit.attempts], ['expired', true, 0]);
-  await second.service.tasks().catch(() => {});
+  await second.service.activity().catch(() => {});
   await second.service.health();
   assert.equal(second.sit.attempts, 0); // Reading what is saved does not either.
 });

@@ -45,8 +45,8 @@ test('offers no way to sign in or post', async () => {
   const names = tools.map(tool => tool.name).sort();
   assert.deepEqual(names, ['xsite_download', 'xsite_exam_hints', 'xsite_forum_activity',
     'xsite_forums', 'xsite_health', 'xsite_module', 'xsite_overview', 'xsite_pin_file', 'xsite_read_file', 'xsite_refresh', 'xsite_search', 'xsite_status',
-    'xsite_tasks', 'xsite_thread']);
-  assert.ok(!names.some(name => /login|sign|code|post|send/.test(name)));
+    'xsite_thread']);
+  assert.ok(!names.some(name => /login|sign|code|post|send|tick|done|delete|remove|hide/.test(name)));
 });
 
 test('reads the snapshot and lists downloaded files', async () => {

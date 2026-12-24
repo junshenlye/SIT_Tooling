@@ -43,6 +43,28 @@ delete messages over two days old.
 Every morning it reads xSiTe by itself, saves new files and checks itself. It messages you only if it needs a sign-in,
 the reading failed or something newly stopped working, and on Mondays to say that it works.
 
+### Experiment: lecture transcripts
+
+Off by default. It has only been tried with made-up transcripts, not with a real one from Zoom or Teams. To switch it on, set
+`XSITE_TRANSCRIPTS` to `"1"` in [`deploy/compose.yaml`](../deploy/compose.yaml) and run `deploy/sit.sh up`. Without `deploy/`,
+start the server with `XSITE_TRANSCRIPTS=1`. Switched off again, it takes no new ones; those already sent stay readable until
+you remove them.
+
+Send the bot a transcript file (`.vtt`, `.srt` or `.txt`, up to 5 MB) with a caption such as `1103 week 5 lecture`. It is
+saved in that module as `Week 5 Lecture transcript.vtt`, and the answer has an **Undo** button. Without a caption, or when the
+module is not clear, it asks. Then ask Claude *"what did the lecturer say about heaps in week 5?"* and the answer can name
+the minute: `pages: "70-75"` means minutes 70 to 75.
+
+- Speakers' names are taken off. Whoever speaks most is unmarked, everyone else is `[other speaker]`. If the file does not
+  say who speaks, nobody can be marked, so any of it may be a student's. A name that is spoken aloud stays. The file itself
+  keeps its names, and only you can get it, in Telegram.
+- Files from Zoom and Teams say clearly who speaks. In one typed by hand a name can look like a subject (`Python: ...`), so
+  a single first name that is there only once may stay, and a few words before a colon may go.
+- **Undo** works until the bot restarts. After that, send the same file again and tap **Remove** (while it is switched on).
+- Captions mishear words. Check what matters against the slides. Plain text has no minutes.
+- **A transcript holds other people's words, students included.** It stays on your server, and what Claude reads of it is sent
+  to Claude. Send only recordings you may use. xSiTe does not have the file, so the cleanup never deletes it.
+
 ## How you know it works
 
 Each refresh ends with a checkup, shown in `/xsite` and by the tool `xsite_health`:
@@ -154,7 +176,7 @@ Then ask in plain words: *"What did I miss on the forums?"*, *"Get the INF1001 l
 | --- | --- | :---: |
 | `xsite_search` | Find words in everything already read; names the page, slide or post | no |
 | `xsite_exam_hints` | Sentences about what is tested, the format, marks and hints, with sources | no |
-| `xsite_overview`, `xsite_tasks` | Read the last snapshot | no |
+| `xsite_overview` | Reads the last snapshot | no |
 | `xsite_module` | One module in brief, or one of its lists in full with `part` | no |
 | `xsite_health` | The last checkup: what works, and what does not | no |
 | `xsite_read_file` | The text of a file, some `pages`, or an `outline` of them | only if the file is not here |
@@ -173,6 +195,35 @@ It cannot sign in, and never sees your password or code: when the session expire
 yourself, or see [Signing in again by itself](#signing-in-again-by-itself). The command above runs it on your computer;
 to use it from the Claude app on a phone, run it as a service with [`deploy/`](../deploy/README.md). What the model reads,
 including your marks, is sent to that model.
+
+### The study skill
+
+[`skills/study`](skills/study/SKILL.md) tells Claude how to use these tools as a coach: say *"quiz me on week 5"*
+or *"help me start the project"*. It needs the tools above, and does not write graded work for you.
+
+**Claude app, phone included.** Add the connector first ([`deploy/`](../deploy/README.md)). Then, on a computer:
+
+    cd xsite/skills && zip -r ~/Desktop/study.zip study
+
+1. In [claude.ai](https://claude.ai/settings/capabilities), Settings > Capabilities, turn on code execution.
+2. Open [your skills](https://claude.ai/customize/skills/yours), **Add** > **Upload skill** (or **Upload plugin**), choose
+   the ZIP and turn the skill on. It belongs to your account, so the phone app has it too.
+
+After a change to the skill, upload it again.
+
+**Claude Code.** Recent versions fetch the skills of your Claude account by themselves. Without that, link the folder,
+then use `/study` or plain words:
+
+    mkdir -p ~/.claude/skills && ln -s /absolute/path/to/SIT_Tooling/xsite/skills/study ~/.claude/skills/study
+
+How this works: [custom skills](https://claude.com/docs/skills/how-to), [where skills
+load](https://claude.com/docs/plugins/platform-support), [Claude Code](https://code.claude.com/docs/en/skills).
+
+## Why there is no to-do list
+
+There was one, twice. It can only be as good as what lecturers put on xSiTe: many deadlines are never entered, and xSiTe does
+not say whether a quiz was done. A list that misses work, or shows work that is finished, is worse than none.
+`xsite_overview` and `xsite_module` still show the dates that xSiTe itself lists, as they are.
 
 ## What xSiTe hands over
 

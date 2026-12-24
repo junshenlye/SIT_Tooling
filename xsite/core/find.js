@@ -4,11 +4,13 @@ import { describe } from './catalog.js';
 import { wanted } from './download.js';
 import { listFiles } from './files.js';
 import { line, readJson } from './text.js';
+import { isTranscript } from './transcript.js';
 
-const SAME = { w: 'week', wk: 'week', lec: 'lecture', lect: 'lecture', tut: 'tutorial', slide: 'slides', note: 'notes',
+export const SAME = { __proto__: null, w: 'week', wk: 'week', lec: 'lecture', lect: 'lecture', tut: 'tutorial', slide: 'slides', note: 'notes',
   one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10' };
-const FILLER = new Set(['the', 'a', 'an', 'for', 'of', 'my', 'me', 'pls', 'please', 'get', 'grab', 'send', 'give', 'show',
-  'find', 'need', 'want', 'i', 'to', 'from', 'on', 'in', 'and']);
+export const FILLER = new Set(['the', 'a', 'an', 'for', 'of', 'my', 'me', 'pls', 'please', 'get', 'grab', 'send', 'give', 'show',
+  'find', 'need', 'want', 'i', 'to', 'from', 'on', 'in', 'and', 'where', 'what', 'which', 'is', 'are', 'was', 'can', 'could',
+  'you', 'have', 'has', 'there', 'any', 'some', 'got', 'file', 'files', 'document', 'documents', 'stuff', 'thing', 'things']);
 // What people call a file of each kind, whatever its name says.
 const CALLED = { Lectures: ['lecture', 'slides', 'notes'], Labs: ['lab'], Tutorials: ['tutorial'], Assignments: ['assignment'] };
 
@@ -84,9 +86,61 @@ function wordsOf(file, also) {
   if (!split.has(file)) {
     const near = [file.title, ...(file.name && file.name !== file.title ? [file.name] : [])].map(written);
     split.set(file, { near, own: near.flatMap(list => [...list, ...joined(list)]), title: [...near[0], ...joined(near[0])],
-      around: [file.section, also].map(written).flatMap(list => [...list, ...joined(list)]) });
+      around: [file.section, also, extname(file.name ?? '').slice(1)].map(written).flatMap(list => [...list, ...joined(list)]) });
   }
   return split.get(file);
+}
+
+// Every word that finds something here, with how many files have it.
+export function vocabulary(files, also, known = new Map()) {
+  for (const file of files) {
+    const { own, around } = wordsOf(file, also);
+    for (const word of new Set([...own, ...around, ...CALLED[file.shown.category] ?? []])) known.set(word, (known.get(word) ?? 0) + 1);
+  }
+  return known;
+}
+
+// How many slips of the finger lie between two words: a letter too many, missing, wrong or swapped. Stops above `most`.
+function slips(a, b, most) {
+  if (Math.abs(a.length - b.length) > most) return most + 1;
+  let [before, last] = [[], Array.from({ length: b.length + 1 }, (_, j) => j)];
+  for (let i = 1; i <= a.length; i += 1) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j += 1) {
+      row[j] = Math.min(last[j] + 1, row[j - 1] + 1, last[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) row[j] = Math.min(row[j], before[j - 2] + 1);
+    }
+    if (Math.min(...row) > most) return most + 1;
+    [before, last] = [last, row];
+  }
+  return last[b.length];
+}
+
+// The same search with typing mistakes put right and unknown words left out, or null when that changes nothing or
+// does not leave most of what was asked. Numbers are never touched: week 6 is not a mistake for week 5.
+export const UNITS = ['week', 'lab', 'topic', 'tutorial', 'lecture', 'quiz', 'part', 'chapter', 'unit', 'lesson'];
+export function repair(words, known) {
+  const asked = parts(words).filter(word => !FILLER.has(word));
+  const all = [...known.keys()];
+  // "wek 6": what a number counts is never left out, because the number alone would mean anything.
+  const counts = i => /^\d{1,2}$/.test(asked[i + 1] ?? '');
+  const fixed = asked.map((word, i) => {
+    if (digits(word) || has(all, word)) return word;
+    const unit = counts(i) && UNITS.find(other => slips(word, other, 1) <= 1);
+    if (unit) return unit;
+    const most = word.length < 4 ? 0 : word.length < 8 ? 1 : 2;
+    let best = null;
+    for (const other of most ? all : []) {
+      if (/\d/.test(other) || other.length < 4) continue;
+      const count = slips(word, other, most);
+      if (count <= most && (!best || count < best.count || (count === best.count && known.get(other) > known.get(best.other)))) best = { other, count };
+    }
+    return best?.other ?? null;
+  });
+  const kept = fixed.filter(Boolean);
+  if (fixed.some((word, i) => !word && counts(i))) return null;
+  if (!kept.some(word => !digits(word)) || kept.length * 2 <= asked.length || kept.join(' ') === asked.join(' ')) return null;
+  return kept.join(' ');
 }
 
 // `files` comes from fileTitles, always with the same `also`.
@@ -102,10 +156,12 @@ export function rankFiles(files, words, also = '') {
     // The title goes before the file name when the two name different topics.
     const wrong = contradicts([near[0]], counted(asked)) || (loose && (contradicts(near, counted(asked)) ||
       (title.some(digits) && wantedWords.some(word => digits(word) && !has(seen, word)))));
-    return { ...file, loose, byName: !wantedWords.every(word => has(seen, word)), sure: !loose && wantedWords.length > 1 && named === wantedWords.length,
+    // "week 5 lecture" means the slides at least as much as what was said over them.
+    const aside = named > 0 && isTranscript(file.name) && !wantedWords.some(word => /^(transcri|vtt|srt)/.test(word)) ? 1 : 0;
+    return { ...file, loose, byName: !wantedWords.every(word => has(seen, word)), sure: !loose && !aside && wantedWords.length > 1 && named === wantedWords.length,
       // A number in the name itself says most.
       score: !wrong && wantedWords.every(word => has(all, word)) ?
-        1 + named + wantedWords.filter(word => /\d/.test(word) && has(own, word)).length : 0 };
+        1 + named + wantedWords.filter(word => /\d/.test(word) && has(own, word)).length - aside : 0 };
   }).filter(found => found.score).sort((a, b) => b.score - a.score);
   const exact = fit(phrases(asked), false);
   return exact.length ? exact : fit(asked, true);

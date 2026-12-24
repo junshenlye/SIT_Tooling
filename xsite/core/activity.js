@@ -1,4 +1,4 @@
-// What needs doing, and what moved in the forums. Both read the disk only.
+// What moved in the forums. Reads the disk only.
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { SNAPSHOT_DIR, XsiteError } from './config.js';
@@ -17,37 +17,6 @@ async function modules(root, file) {
     if (data) found.push(data);
   }
   return found;
-}
-
-// Unfinished work: everything ahead, and what fell due in the last week.
-export async function tasks(root = SNAPSHOT_DIR, now = Date.now()) {
-  const found = new Map();
-  let taken = Infinity;
-  for (const module of await modules(root, 'data.json')) {
-    taken = Math.min(taken, module.taken);
-    const { assignments, quizzes, due } = module.sections;
-    const kinds = [['assignment', assignments], ['quiz', quizzes], ['item', due]];
-    for (const [kind, section] of kinds) {
-      for (const item of section.items) {
-        const at = Date.parse(item.due);
-        if (!(at >= now - 7 * DAY) || item.done || item.submitted) continue;
-        const key = `${module.id} ${line(item.title)} ${item.due}`;
-        if (!found.has(key)) found.set(key, { at, kind, module: line(module.name), title: line(item.title) });
-      }
-    }
-  }
-  const row = task => `- ${when(task.at)}: ${task.title} (${task.module}, ${task.kind})`;
-  const list = [...found.values()].sort((a, b) => a.at - b.at);
-  const far = list.filter(task => task.at >= now + 60 * DAY);
-  const late = list.filter(task => task.at < now);
-  return [
-    `# Tasks, from the snapshot of ${taken === Infinity ? 'no module' : when(taken)}`,
-    '## Coming up', list.filter(task => task.at >= now && task.at < now + 60 * DAY).map(row).join('\n') ||
-      'Nothing in the next 60 days.',
-    ...(far.length ? [`Later: ${far.length} more, the first on ${when(far[0].at)} (${far[0].title}).`] : []),
-    'xSiTe does not say whether a quiz was done.',
-    ...(late.length ? ['## Past due in the last week (check whether they were done)', late.map(row).join('\n')] : []),
-  ].join('\n\n') + '\n';
 }
 
 // New posts, replies to yours, and topics that want a post from you.

@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { activity } from '../core/agenda.js';
+import { activity } from '../core/activity.js';
 import { index, loadForums, readForums, thread, writeForums } from '../core/forums.js';
 import { plain } from '../core/text.js';
 

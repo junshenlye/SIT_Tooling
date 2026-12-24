@@ -33,7 +33,10 @@ const CASES = [
   ['devops', 'Week 2 Dev Ops'], ['object oriented lecture', 'Week 8 Object Oriented'], ['project brief', 'Project Brief Part 2'],
   ['week 6', 'Week 6 File systems'], ['1102 week 3', 'Week 3 What is inside'], ['linux', 'lab 01 Linux Intro'], ['1102 lab 1', 'lab 01 Linux Intro'],
   ['tut 5', 'Tut 5 Security'], ['tutorial 3 sets', 'Tutorial Topic 3 Sets'], ['topic 3 tutorial answers', 'Topic 3 Tutorial Answers'],
-  ['topic 6 answers', 'Topic 6 Tutorial Answers'], ['formula', 'Formulae Sheet'], ['quantum gravity', null], ['the', null],
+  ['topic 6 answers', 'Topic 6 Tutorial Answers'], ['formula', 'Formulae Sheet'], ['quantum gravity', null], ['the', null], ['where is it', null],
+  ['where is the week 5 lab', 'Week 5 Lab'], ['can you send me the formulae sheet file', 'Formulae Sheet'], ['week 5 lab pdf', 'Week 5 Lab'],
+  ['formualae shete', 'Formulae Sheet'], ['tutoral 5 securty', 'Tut 5 Security'], ['controll structures', 'Week 2 Control Structures'],
+  ['formulae sheet thingy', 'Formulae Sheet'], ['1103 wek 6 lab', null], ['1103 wek 5 lab', 'Week 5 Lab'], ['1103 zebra 5', null], ['project insurance', null], ['lniux', 'lab 01 Linux Intro'],
 ];
 
 let root, service, now;
@@ -70,6 +73,37 @@ test('rule: whatever week is asked for, no answer names another week', async () 
       }
     }
   }
+});
+
+// Random slips with a fixed seed: a letter left out, doubled, swapped with the next or replaced.
+test('rule: one slip in a word still finds the file, and never changes a number', async () => {
+  let seed = 5;
+  const random = below => Math.floor((seed = seed * 16807 % 2147483647) / 2147483647 * below);
+  const all = Object.values(LIBRARY).flat().map(([title]) => title);
+  let missed = 0;
+  for (let round = 0; round < 400; round += 1) {
+    const title = all[random(all.length)];
+    const words = title.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().match(/[a-z]+|\d+/g);
+    const long = words.map((word, i) => i).filter(i => /^[a-z]{5,}$/.test(words[i]));
+    if (!long.length) continue;
+    const i = long[random(long.length)];
+    const word = words[i];
+    const at = 1 + random(word.length - 2);
+    words[i] = [word.slice(0, at) + word.slice(at + 1), word.slice(0, at) + word[at] + word.slice(at),
+      word.slice(0, at) + word[at + 1] + word[at] + word.slice(at + 2), `${word.slice(0, at)}q${word.slice(at + 1)}`][random(4)];
+    const { files, taken = '' } = await service.find({ query: words.join(' ') });
+    const wanted = title.replace(/[^a-z0-9]/gi, '').toLowerCase();
+    if (!files.some(file => file.file.replace(/[^a-z0-9]/gi, '').toLowerCase().startsWith(wanted) ||
+      file.title.replace(/[^a-z0-9]/gi, '').toLowerCase().startsWith(wanted.replace(/^inf\d{4}/, '')))) missed += 1;
+    if (taken) assert.deepEqual(taken.match(/\d+/g) ?? [], words.join(' ').match(/\d+/g)?.map(number => String(Number(number))) ?? []);
+  }
+  assert.ok(missed <= 8, `${missed} of 400 were not found`);
+});
+
+test('the bot says what it looked for instead', async () => {
+  const chat = chatWith();
+  await chat.type('formualae shete');
+  assert.match(chat.sent.at(-1).text, /Nothing for "formualae shete"\. Closest, for "formulae sheet"/);
 });
 
 const press = (update = {}) => ({ callback_query: { id: 'q', from: { id: 1 }, message: { chat: { id: 1, type: 'private' }, message_id: 5 }, ...update } });

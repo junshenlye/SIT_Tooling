@@ -26,17 +26,16 @@ export function createMcpServer(api) {
     });
   }
 
-  register('xsite_tasks', 'Unfinished assignments, quizzes and due items across every module. Start here for ' +
-    '"what do I have to do". Reads the last snapshot.' + UNTRUSTED, {}, local, () => api.tasks({}));
-  register('xsite_overview', 'Deadlines, changes, unread counts and the module list from the last snapshot.' +
-    UNTRUSTED, {}, local, () => api.overview({}));
+  register('xsite_overview', 'Changes, unread counts, the module list and the dates that xSiTe itself lists, from the last ' +
+    'snapshot. Many deadlines are not on xSiTe, and it does not say whether a quiz was done: never present the dates as ' +
+    'a full list of what is left to do.' + UNTRUSTED, {}, local, () => api.overview({}));
   register('xsite_search', 'Finds words in every announcement, assignment, content title, downloaded file and forum ' +
     'post already read, and names the page or slide. Use this first for any question about course material, then ' +
     'read only the pages it names. A few exact words work better than a sentence.' + UNTRUSTED,
     { query: z.string().min(2).max(200), module: module.optional(), limit: z.number().int().min(1).max(20).optional() },
     local, input => api.search(input));
   register('xsite_exam_hints', 'Sentences in one module that say what is tested, the format, the marks, or a ' +
-    'hint, quoted with their source. For "what will come out?" and planning revision.' + UNTRUSTED,
+    'hint, quoted with their source, not always from the lecturer. For "what will come out?" and planning revision.' + UNTRUSTED,
     { module }, local, input => api.hints(input));
   register('xsite_module', 'One module in brief: due items, assignments, quizzes, grades, newest announcement ' +
     'titles, content sections and downloaded files. `part` gives one list in full; "assignments" adds their instructions.' + UNTRUSTED,

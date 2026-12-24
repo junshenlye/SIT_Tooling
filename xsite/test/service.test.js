@@ -40,13 +40,6 @@ after(() => rm(directory, { recursive: true, force: true }));
 
 const make = (xsite = {}) => createService({ xsite, root, now: () => NOW, patience: 50 });
 
-test('tasks lists what is unfinished, ahead and just past', async () => {
-  const text = await make().tasks();
-  assert.match(text, /## Coming up\n\n- .*Lab 2 \(Networks, assignment\)/);
-  assert.match(text, /## Past due[\s\S]*Lab 1/);
-  assert.doesNotMatch(text, /Done/);
-});
-
 test('forum activity shows replies to you and topics that need a post', async () => {
   const text = await make().activity();
   assert.match(text, /Bo replied to you/);
@@ -89,11 +82,11 @@ test('only the owner token can sign in', async t => {
   t.after(() => server.close());
   const url = `http://127.0.0.1:${server.address().port}`;
   const model = createClient({ url, token: 't'.repeat(32) });
-  assert.match(await model.tasks(), /Lab 2/);
+  assert.match(await model.activity(), /Introductions/);
   for (const route of ['login', 'code', 'notice']) {
     await assert.rejects(model[route]({}), { code: 'OWNER_ONLY' });
   }
-  await assert.rejects(createClient({ url, token: 'x'.repeat(32) }).tasks(), { code: 'UNAUTHORIZED' });
+  await assert.rejects(createClient({ url, token: 'x'.repeat(32) }).activity(), { code: 'UNAUTHORIZED' });
   const owner = createClient({ url, token: 't'.repeat(32), ownerToken: 'o'.repeat(32) });
   assert.equal(await owner.notice({}), null);
   // There is no way to write to xSiTe, even with the owner token.
