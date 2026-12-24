@@ -32,7 +32,7 @@ beforeEach(async () => {
     await writeFile(join(root, name, 'data.json'), JSON.stringify({ name, taken: 1, sections: { content: { state: 'ok', items: [] } } }));
   }
   files = join(root, NAMES[2], 'files');
-  service = createService({ root, xsite: {} });
+  service = createService({ root, transcripts: true, xsite: {} });
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
 const add = (caption, more) => service.addfile({ name: 'recording.vtt', caption, data: base64(TALK), ...more });
@@ -58,7 +58,7 @@ test('a transcript is saved in its module, listed, searched and read', async () 
   assert.equal(await readFile(join(files, FILE), 'utf8'), TALK);
   assert.equal((await service.find({ query: '1103 week 5 lecture' })).files[0].file, FILE);
   assert.match(await service.search({ query: 'zebras' }), /INF1103 \| file "Week 5 Lecture transcript\.vtt" \| minute 0/);
-  assert.match(await service.read({ module: '1103', file: 'week 5 lecture' }), /\nZebras are not tested\.$/);
+  assert.match(await service.read({ module: '1103', file: 'week 5 lecture' }), /\nZebras are not tested\.\n\n\[A transcript can/);
   assert.ok((await service.shelf()).modules.some(entry => entry.module === NAMES[2]));
 });
 
@@ -136,7 +136,7 @@ test('an added file survives cleanup and refreshes, also when xSiTe has the same
   const then = new Date(Date.now() - 99 * DAY);
   await utimes(join(files, FILE), then, then);
   const folder = join(root, NAMES[2]);
-  const refreshing = createService({ root, days: 3, xsite: { snapshot: async () => ({ modules: 5 }), allForums: async () => ({ failed: [] }),
+  const refreshing = createService({ root, transcripts: true, days: 3, xsite: { snapshot: async () => ({ modules: 5 }), allForums: async () => ({ failed: [] }),
     download: async () => [{ folder, state: 'ok' }], modules: async () => NAMES.map((name, i) => ({ id: i + 1, name, open: true })) } });
   assert.equal((await refreshing.refresh()).state, 'done');
   assert.deepEqual(await visible(files), [FILE]);
@@ -191,7 +191,7 @@ test('the bot delivers every kind of file with its own token, also one that was 
   saved[0].evicted = true;
   await writeFile(join(files, '.saved.json'), JSON.stringify(saved));
   await rm(join(files, saved[0].name));
-  const { owner } = await serve(t, createService({ root, xsite: { download: async ({ ids }) => [await saveFiles(files, items, get, undefined, ids)] } }));
+  const { owner } = await serve(t, createService({ root, transcripts: true, xsite: { download: async ({ ids }) => [await saveFiles(files, items, get, undefined, ids)] } }));
   const bot = start({ xsite: owner });
   for (const type of [...kinds, 'added']) {
     await bot.say(type === 'added' ? '1103 week 5 lecture transcript' : `1103 handout ${type}`);
@@ -207,7 +207,7 @@ test('no tool of the model needs a route that is for the owner', async t => {
   for (const name of NAMES) await writeFile(join(root, name, 'data.json'), JSON.stringify({ name, taken: 1, sections: Object.fromEntries(
     ['grades', 'assignments', 'quizzes', 'due', 'announcements', 'content'].map(section => [section, { state: 'ok', items: [] }])) }));
   await add('1103 week 5 lecture');
-  const { model } = await serve(t, createService({ root, xsite: { check: async () => ({ state: 'active' }), snapshot: async () => ({}), allForums: async () => ({ failed: [] }),
+  const { model } = await serve(t, createService({ root, transcripts: true, xsite: { check: async () => ({ state: 'active' }), snapshot: async () => ({}), allForums: async () => ({ failed: [] }),
     download: async () => [], forums: async () => ({ state: 'ok', name: 'x', topics: [] }) } }));
   const routes = new Set();
   const client = new Client({ name: 'test', version: '1' });
@@ -217,9 +217,7 @@ test('no tool of the model needs a route that is for the owner', async t => {
   t.after(() => client.close());
   const { tools } = await client.listTools();
   for (const { name } of tools) {
-    const { content } = await client.callTool({ name, arguments: name === 'xsite_task_save'
-      ? { module: '1103', title: 'Quiz 1', source: 'announcement "Quiz"', quote: 'The quiz is on Monday.' }
-      : { module: '1103', file: FILE, query: 'zebras', thread: 1 } });
+    const { content } = await client.callTool({ name, arguments: { module: '1103', file: FILE, query: 'zebras', thread: 1 } });
     assert.doesNotMatch(content[0].text, /OWNER_ONLY|NOT_FOUND|UNAUTHORIZED|FAILED|Quill|Invalid/, name);
   }
   assert.equal(routes.size, tools.length);
@@ -270,6 +268,25 @@ test('sending a transcript says where it went, and Undo takes it away', async ()
   await later.send('1103 week 5 lecture');
   await later.press('Remove');
   assert.deepEqual(await visible(files), []);
+});
+
+test('the experiment is off unless it is switched on: nothing is fetched or saved, and what is there can still be removed', async () => {
+  await add('1103 week 5 lecture');
+  const off = createService({ root, xsite: {} });
+  await assert.rejects(off.addfile({ name: 'a.vtt', caption: '1102 week 5', data: base64(TALK) }), { code: 'EXPERIMENT_OFF' });
+  const bot = start({ xsite: off });
+  await bot.send('1102 week 5 lecture');
+  assert.match(bot.sent.at(-1).text, /experiment and is switched off/);
+  assert.deepEqual(bot.fetched, []);
+  assert.deepEqual(await visible(join(root, NAMES[1], 'files')), []);
+  assert.equal((await off.dropfile({ module: NAMES[2], file: FILE })).state, 'removed');
+});
+
+test('a model is told what a transcript is, together with its words', async () => {
+  await add('1103 week 5 lecture');
+  for (const text of [await service.read({ module: NAMES[2], file: FILE }), await service.search({ query: 'zebras' })]) {
+    assert.match(text, /can mishear words.*may be a student's/);
+  }
 });
 
 test('without a caption it asks for the module with buttons', async () => {

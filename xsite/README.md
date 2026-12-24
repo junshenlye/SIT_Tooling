@@ -9,7 +9,7 @@ from Telegram. It only reads xSiTe.
 | `server/` | owns the browser and the saved session; everything goes through `service.js` |
 | `client/` | how the other layers reach the server |
 | `mcp/` | tools for a model: read, and put files under Saved; never sign in or post |
-| `telegram/` | your controls: `/todo`, `/files` and `/xsite`, the sign-in code, the daily reading, transcripts you send |
+| `telegram/` | your controls: `/files` and `/xsite`, the sign-in code, the daily reading |
 | `cli/` | the same reading from a terminal |
 
 [`deploy/`](../deploy/README.md) runs it as a service with a Claude connector. The rest of this page runs it on
@@ -37,14 +37,18 @@ folder it is in, and many answers are split by module first.
 It looks in the newest trimester first. To narrow it further, pick favourites under `/files` > Choose favourites: a tap on
 the heart adds or removes a module. Everything else stays under Other modules.
 
-`/todo` shows what is due this week, later and without a date, with what each saved item needs. Tap `✓ 2` to tick off number 2;
-`Ticked off` puts it back; `📄 2` sends the file it is from. Only you can tick, not Claude. See
-[What there is to do](#what-there-is-to-do).
-
 `/clear` empties the chat, the booking bot's messages included. Files stay on the server. Telegram does not let a bot
 delete messages over two days old.
 
-### Lecture transcripts
+Every morning it reads xSiTe by itself, saves new files and checks itself. It messages you only if it needs a sign-in,
+the reading failed or something newly stopped working, and on Mondays to say that it works.
+
+### Experiment: lecture transcripts
+
+Off by default. It has only been tried with made-up transcripts, not with a real one from Zoom or Teams. To switch it on, set
+`XSITE_TRANSCRIPTS` to `"1"` in [`deploy/compose.yaml`](../deploy/compose.yaml) and run `deploy/sit.sh up`. Without `deploy/`,
+start the server with `XSITE_TRANSCRIPTS=1`. Switched off again, it takes no new ones; those already sent stay readable until
+you remove them.
 
 Send the bot a transcript file (`.vtt`, `.srt` or `.txt`, up to 5 MB) with a caption such as `1103 week 5 lecture`. It is
 saved in that module as `Week 5 Lecture transcript.vtt`, and the answer has an **Undo** button. Without a caption, or when the
@@ -56,17 +60,10 @@ the minute: `pages: "70-75"` means minutes 70 to 75.
   keeps its names, and only you can get it, in Telegram.
 - Files from Zoom and Teams say clearly who speaks. In one typed by hand a name can look like a subject (`Python: ...`), so
   a single first name that is there only once may stay, and a few words before a colon may go.
-- **Undo** works until the bot restarts. After that, send the same file again and tap **Remove**.
-- A deadline that is only said in a lecture is not in the to-do list.
+- **Undo** works until the bot restarts. After that, send the same file again and tap **Remove** (while it is switched on).
 - Captions mishear words. Check what matters against the slides. Plain text has no minutes.
 - **A transcript holds other people's words, students included.** It stays on your server, and what Claude reads of it is sent
   to Claude. Send only recordings you may use. xSiTe does not have the file, so the cleanup never deletes it.
-
-Every morning it reads xSiTe by itself, saves new files and checks itself. Then you get at most one message. It names a
-deadline when it is new, when it changed, and on the day and the two days before it; the rest of the week is one count. Dates
-that only a text gives are marked as not checked. It also names new and changed announcements and files.
-If the reading failed or it needs a sign-in, the same message says so and how old the list is. With nothing to say it stays
-quiet, except on Mondays, when it says that it works.
 
 ## How you know it works
 
@@ -180,8 +177,6 @@ Then ask in plain words: *"What did I miss on the forums?"*, *"Get the INF1001 l
 | `xsite_search` | Find words in everything already read; names the page, slide or post | no |
 | `xsite_exam_hints` | Sentences about what is tested, the format, marks and hints, with sources | no |
 | `xsite_overview` | Reads the last snapshot | no |
-| `xsite_tasks` | What there is to do, see [What there is to do](#what-there-is-to-do) | no |
-| `xsite_task_save` | Writes down work or a requirement, with a quote | no |
 | `xsite_module` | One module in brief, or one of its lists in full with `part` | no |
 | `xsite_health` | The last checkup: what works, and what does not | no |
 | `xsite_read_file` | The text of a file, some `pages`, or an `outline` of them | only if the file is not here |
@@ -193,7 +188,7 @@ Then ask in plain words: *"What did I miss on the forums?"*, *"Get the INF1001 l
 | `xsite_pin_file` | Put a file under Saved in `/files`, or take it off | only if the file was cleared |
 | `xsite_status` | Is the sign-in still good? | yes |
 
-Search and exam hints cover what the last refresh saved. What lecturers said comes under its own heading, with the minute. Hints are picked
+Search and exam hints cover what the last refresh saved. Hints are picked
 by wording, so they can miss things. The text of each file is kept in `files/.text/`, also after the file is cleared.
 
 It cannot sign in, and never sees your password or code: when the session expires, run `node cli/xsite.js login`
@@ -203,8 +198,8 @@ including your marks, is sent to that model.
 
 ### The study skill
 
-[`skills/study`](skills/study/SKILL.md) tells Claude how to use these tools as a coach: say *"quiz me on week 5"*,
-*"plan my week"* or *"help me start the project"*. It needs the tools above, and does not write graded work for you.
+[`skills/study`](skills/study/SKILL.md) tells Claude how to use these tools as a coach: say *"quiz me on week 5"*
+or *"help me start the project"*. It needs the tools above, and does not write graded work for you.
 
 **Claude app, phone included.** Add the connector first ([`deploy/`](../deploy/README.md)). Then, on a computer:
 
@@ -224,23 +219,11 @@ then use `/study` or plain words:
 How this works: [custom skills](https://claude.com/docs/skills/how-to), [where skills
 load](https://claude.com/docs/plugins/platform-support), [Claude Code](https://code.claude.com/docs/en/skills).
 
-## What there is to do
+## Why there is no to-do list
 
-xSiTe gives a due date to only part of the work. `xsite_tasks` lists three kinds, all from the last reading:
-
-- what xSiTe lists with a due date
-- what it lists without one: practice quizzes and work that has a mark are only counted
-- **dates found in text, not checked**: sentences in announcements and files with a day ahead and a word such as "quiz" or
-  "due", unless xSiTe lists that work on that day (a listed report does not hide a quiz). A year that is not written and not certain is called assumed.
-
-Claude can write one down with `xsite_task_save`, with what it needs, such as "Length: 800 words". The server keeps it only if
-every quote is really in the announcement, instructions or file that is named, and the day, with its weekday, can be read from
-the quote. If the source changes later, the list says so. A correction shows the earlier day too. Claude cannot tick off, hide
-or remove anything. The items are in `snapshot/.todo.json`.
-
-If a text says that a listed day was moved or cancelled, or that a quiz starts before the time on xSiTe, that is shown with it.
-Days that are only described, such as "next Friday" or "Friday of that week", are not found. The dates are picked by wording, so some are
-missed. Email, lectures and forum posts are not included.
+There was one, twice. It can only be as good as what lecturers put on xSiTe: many deadlines are never entered, and xSiTe does
+not say whether a quiz was done. A list that misses work, or shows work that is finished, is worse than none.
+`xsite_overview` and `xsite_module` still show the dates that xSiTe itself lists, as they are.
 
 ## What xSiTe hands over
 

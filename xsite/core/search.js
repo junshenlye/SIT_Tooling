@@ -10,7 +10,7 @@ import { fileTitles } from './find.js';
 import { threads } from './forums.js';
 import { findModule } from './library.js';
 import { line, readJson, when } from './text.js';
-import { isTranscript, OTHER, WHO } from './transcript.js';
+import { isTranscript, NOTE, OTHER, WHO } from './transcript.js';
 
 const EXCERPT = 220;
 const COMMON = new Set(['a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'do', 'does', 'for', 'from', 'how', 'i', 'in',
@@ -20,7 +20,7 @@ const tokens = text => String(text ?? '').toLowerCase().match(/[\p{L}\p{N}]+/gu)
 const nameOf = folder => basename(folder).replace(/_\d+$/, '').replaceAll('-', ' ');
 // The code alone, when only one module has it.
 const codeOf = folder => /^[A-Z]{2,4}\d{4}[A-Z]?\b/.exec(basename(folder))?.[0];
-export const shortNames = folders => new Map(folders.map(folder => [folder,
+const shortNames = folders => new Map(folders.map(folder => [folder,
   codeOf(folder) && folders.filter(other => codeOf(other) === codeOf(folder)).length === 1 ? codeOf(folder) : nameOf(folder)]));
 
 // Everything readable in one module. Parts of one thing (pages of a file, posts of a thread) share a `source`.
@@ -144,6 +144,7 @@ export async function search({ query, module, limit = 6 }, root = SNAPSHOT_DIR) 
     }),
     ...(best.length > shown.length ? [`${best.length - shown.length} more places. Add a word or a module to narrow it.`] : []),
     ...(missing.length ? [`Not found anywhere: ${missing.join(', ')}.`] : []),
+    ...(shown.some(([part]) => part.speech) ? [NOTE] : []),
   ].join('\n');
 }
 

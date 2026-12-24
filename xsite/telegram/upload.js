@@ -33,6 +33,7 @@ export function uploads({ xsite, download, buttons, keep, menu, button, expired 
   };
   async function add(chat, { document, caption, module }, message) {
     const name = document.file_name;
+    await xsite.addfile({}); // Refuses while the experiment is off, before anything is fetched.
     typeOf(name);
     if (document.file_size > MAX_ADDED) throw tooLarge();
     const bytes = await download(document.file_id, MAX_ADDED);

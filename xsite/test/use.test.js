@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { createClient } from '../client/index.js';
-import { tasks } from '../core/agenda.js';
 import { XsiteError } from '../core/config.js';
 import { saveFiles } from '../core/download.js';
 import { createHttpServer } from '../server/http.js';
@@ -176,20 +175,6 @@ test('every kind of old button says so', async () => {
     await start().tap(`${kind}|gone`);
     assert.match(sent.at(-1).text, /button has expired/, kind);
   }
-});
-
-test('only work that is still open is listed, back to a week ago', async () => {
-  const now = Date.parse('2026-10-20T00:00:00Z');
-  const due = days => new Date(now + days * 86_400_000).toISOString();
-  const items = [['Open', 3], ['Handed in', 3, { submitted: due(-1) }], ['Ticked off', 3, { done: true }], ['Just missed', -6],
-    ['Long gone', -8], ['No date', null]].map(([title, days, more]) => ({ title, due: days === null ? null : due(days), ...more }));
-  await rm(root, { recursive: true });
-  await mkdir(join(root, 'Maths_1'), { recursive: true });
-  await writeFile(join(root, 'Maths_1', 'data.json'), JSON.stringify({ id: 1, name: 'Maths', taken: now,
-    sections: { assignments: { items }, quizzes: { items: [] }, due: { items: [] } } }));
-  const text = await tasks(root, now);
-  assert.deepEqual(items.map(item => item.title).filter(title => text.includes(title)), ['Open', 'Just missed', 'No date']);
-  assert.match(text, /## No date on xSiTe\n\n.*No date/);
 });
 
 test('a double tap does the work once', async () => {

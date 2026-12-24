@@ -7,13 +7,12 @@ import { uploads } from './upload.js';
 
 const button = (text, data) => ({ text, callback_data: data });
 export const COMMANDS = [
-  { command: 'todo', description: 'What is due, and what it needs' },
   { command: 'files', description: 'Your lecture notes, labs and briefs' },
   { command: 'xsite', description: 'Sign in or refresh xSiTe' },
   { command: 'clear', description: 'Empty this chat' },
 ];
 const HELP = `${COMMANDS.map(({ command, description }) => `/${command}  ${description}`).join('\n')}\n\n` +
-  'Or type what you want, like: week 5 lab\nOr send a lecture transcript (.vtt) with a caption, like: 1103 week 5 lecture';
+  'Or type what you want, like: week 5 lab';
 
 const PAGE = 20;
 
@@ -40,63 +39,8 @@ function listing(files, start = 0) {
   });
   return { sorted, text: lines.join('\n') };
 }
-// A date that only a text gives, as a line in either message.
-const quotedRow = ({ date, label, title, text, doubt }) => `${date}: ${short(title, 40)}: "${text}" (${short(label, 30)})${doubt ? ` ⚠ ${doubt}` : ''}`;
-// What to do, numbered as the tick buttons are. One message holds only so much, so the rest is counted.
-function todoList(found) {
-  const shown = [];
-  const age = found.days > 1 ? ` That is ${found.days} days ago: send /xsite.` : '';
-  let text = `To do. xSiTe was last read ${found.taken ? when(found.taken) : 'never'}.${age}\nEmail and lectures are not included.`;
-  if (found.gaps.length) text += `\nNot read last time: ${short(found.gaps.join(', '), 200)}.`;
-  if (found.damaged) text += '\nWhat Claude saved cannot be read, so it is missing here. It has to be fixed on the server.';
-  const texts = found.near.length ? `\n\nThis week, found in texts, not checked\n${bullets(found.near.slice(0, 5).map(quotedRow))}` : '';
-  const groups = [['Past due', found.late], ['This week', found.week], ['Later', found.later], ['No date', found.undated]];
-  for (const [name, items] of groups.filter(([, items]) => items.length || (items === found.week && texts))) {
-    if (items.length) text += `\n\n${name}`;
-    let count = 0;
-    for (const item of items) {
-      const row = `\n${shown.length + 1}. ${item.date ? `${item.date}: ` : ''}${short(item.title, 70)} (${short(item.label, 30)})` +
-        `${item.needs ? `\n    ${short(item.needs, 150)}` : ''}${(item.notes ?? []).slice(0, 2).map(note => `\n    ⚠ ${short(note, 150)}`).join('')}`;
-      if (text.length + row.length > (text.includes(texts) ? 3300 : 3300 - texts.length) || shown.length >= 40) break;
-      text += row;
-      shown.push(item);
-      count += 1;
-    }
-    if (count < items.length) text += `\n… and ${items.length - count} more`;
-    if (items === found.week) text += texts;
-  }
-  if (!texts && !groups.some(([, items]) => items.length)) text += '\n\nNothing to do that I know of.';
-  const rest = [[found.practice, 'for practice'], [found.marked, 'with a mark already'], [found.other, 'in modules outside this trimester'],
-    [found.far, 'due in more than five months']].filter(([many]) => many);
-  if (rest.length) text += `${found.undated.length ? '' : '\n'}\nNot shown: ${rest.map(entry => entry.join(' ')).join(', ')}.`;
-  const later = found.unchecked - Math.min(found.near.length, 5);
-  if (later && texts) text += `\n\n${later} more date${later > 1 ? 's' : ''} in announcements and files. Ask Claude.`;
-  else if (later) {
-    text += `\n\n${found.unchecked} date${found.unchecked > 1 ? 's' : ''} found in announcements and files ${found.unchecked > 1 ? 'are' : 'is'} not checked. ` +
-      `Ask Claude about ${found.unchecked > 1 ? 'them' : 'it'}.`;
-  }
-  return { text, shown };
-}
-// The morning message. `current` is false when the reading just failed.
-function briefText(found, current) {
-  const some = (title, items, row, most) => items.length ? [`${title}\n${bullets(items.slice(0, most).map(row))}` +
-    `${items.length > most ? `\n… and ${items.length - most} more` : ''}`] : [];
-  const named = ({ label, title, changed }) => `${short(label, 30)}: ${short(title, 60)}${changed ? ' (changed)' : ''}`;
-  const age = found.days === 0 ? '' : `, ${found.days} day${found.days === 1 ? '' : 's'} ago`;
-  const counts = [found.undated !== undefined && `Without a date on xSiTe: ${found.undated}.`, found.unchecked !== undefined && `Dates in texts, not checked: ${found.unchecked}.`];
-  return [`${current ? `Good morning. xSiTe was read ${when(found.taken)}.` : `Not up to date: this is from ${when(found.taken)}${age}.`}\n` +
-    `Email and lectures are not included.${found.gaps.length ? `\nNot read last time: ${short(found.gaps.join(', '), 200)}.` : ''}` +
-    `${found.damaged ? '\nWhat Claude saved cannot be read, so it is missing here.' : ''}`,
-  ...some('Was due since the last message', found.passed, ({ date, title, label }) => `${date}: ${short(title, 60)} (${short(label, 30)})`, 5),
-  ...some('Due this week', found.week, ({ date, title, label, notes }) =>
-    `${date}: ${short(title, 70)} (${short(label, 30)})${notes ? ' ⚠ see /todo' : ''}`, 10),
-  ...some('Found in texts, not checked', found.near, quotedRow, 5),
-  ...(found.more ? [`${found.more}${found.week.length || found.near.length ? ' more' : ''} due this week: /todo`] : []),
-  ...some('New announcements', found.news, named, 8), ...some('New files', found.files, named, 8),
-  ...(counts.some(Boolean) ? [counts.filter(Boolean).join(' ')] : [])].join('\n\n');
-}
 const inRows = (all, size) => Array.from({ length: Math.ceil(all.length / size) }, (_, i) => all.slice(i * size, i * size + size));
-const OLD = 'That button has expired. Send /todo or /files, or type what you want.';
+const OLD = 'That button has expired. Send /files, or type what you want.';
 // What the server says to a model is not what the owner needs to read.
 const PLAIN = {
   LOGIN_REQUIRED: 'Signed out. Tap Sign in.',
@@ -252,28 +196,6 @@ export function createBot({ telegram, xsite, userId, download, now = Date.now, r
       await menu(chat, waiting, `xSiTe: ${auto ? 'Signed out for now. It signs in by itself when there is something to read.' : PLAIN[error] ?? words + (message ? `\n${message}` : '')}${read}`,
         state === 'busy' ? [] : [[out && !auto ? button('Sign in', 'signin') : button('Refresh', 'refresh')]]);
     },
-    async todo(chat, _, message) {
-      const found = await xsite.todo({});
-      const { text, shown } = todoList(found);
-      const ticks = shown.map(({ key }, i) => button(`✓ ${i + 1}`, `tick|${keep({ key, on: true })}`));
-      const files = shown.flatMap(({ module, file, label }, i) => file ?
-        [button(`📄 ${i + 1}`, `get|${keep({ module, file, where: label })}`)] : []);
-      await menu(chat, message, text, [...inRows(ticks, 5), ...inRows(files, 5),
-        ...(found.ticked.length ? [[button(`Ticked off (${found.ticked.length})`, 'ticked')]] : [])]);
-    },
-    // Only this bot can tick: the server refuses a model.
-    async tick(chat, key, message) {
-      const entry = buttons.get(key);
-      if (!entry) return say(chat, OLD);
-      await xsite.tick(entry);
-      await actions[entry.on ? 'todo' : 'ticked'](chat, undefined, message);
-    },
-    async ticked(chat, _, message) {
-      const { ticked } = await xsite.todo({});
-      await menu(chat, message, ticked.length ? 'Ticked off. Tap one to put it back.' : 'Nothing is ticked off.', [
-        ...ticked.map(({ key, title, label }) => [button(short(`↩ ${codeOf(label) ? `${label} · ` : ''}${title}`), `tick|${keep({ key, on: false })}`)]),
-        [button('‹ Back', 'todo')]]);
-    },
     async files(chat, _, message) {
       const { saved, recent, modules } = await xsite.shelf({});
       const older = modules.filter(entry => entry.focus === false).length;
@@ -411,64 +333,31 @@ export function createBot({ telegram, xsite, userId, download, now = Date.now, r
     }
   }
 
-  // The daily reading of xSiTe, and at most one message about it: a new problem or what the reading needs from you, then
-  // the brief. On Mondays it always says that it works, so that silence for over a week means something is wrong.
-  let reading = false; // Meanwhile a message from the automatic sign-in waits, to go into this one.
+  // The daily reading of xSiTe. It says nothing unless it needs you or something newly stopped working. On Mondays it
+  // says that it works, so that silence for over a week means something is wrong.
   async function daily(chat) {
-    reading = true;
     try {
-      const result = await xsite.refresh({}).then(finished).catch(error => {
-        report(error);
-        return { state: 'failed', message: error.message };
-      });
-      const done = result.state === 'done';
-      const problems = done ? result.fresh ?? [] : [];
-      const found = done ? null : await quietly(() => xsite.notice({}));
-      const brief = await quietly(() => xsite.brief({}));
-      const monday = new Date(now() + 8 * 3_600_000).getUTCDay() === 1;
-      const parts = [
-        ...(problems.length ? [`xSiTe was read, but this stopped working:\n${bullets(problems)}`] :
-          !done ? [found?.text ?? refreshWords(result)] : monday ? [`Weekly check. ${await xsite.health({})}`] : []),
-        ...(brief ? [briefText(brief, done)] : [])];
-      if (!parts.length) return;
-      const signIn = !done && (found?.signIn ?? ['LOGIN_REQUIRED', 'WAITING_FOR_CODE'].includes(result.error));
-      const rows = [...(signIn ? [[button('Sign in', 'signin')]] : []), ...(brief ? [[button('Open the list', 'todo')]] : [])];
-      await say(chat, parts.join('\n\n'), rows.length ? rows : undefined);
-      // Only now, so that nothing is lost when Telegram did not take the message.
-      if (found) noticed = found.id;
-      await quietly(() => told(problems));
-      if (found) await quietly(() => xsite.notice({ seen: found.id }));
-      if (brief) await quietly(() => xsite.brief({ sent: brief.key }));
+      const result = await finished(await xsite.refresh({}));
+      if (result.state === 'done') {
+        if (result.fresh?.length) {
+          await say(chat, `xSiTe was read, but this stopped working:\n${bullets(result.fresh)}`);
+          await told(result.fresh);
+        } else if (new Date(now() + 8 * 3_600_000).getUTCDay() === 1) await say(chat, `Weekly check. ${await xsite.health({})}`);
+        return;
+      }
+      await say(chat, refreshWords(result), ['LOGIN_REQUIRED', 'WAITING_FOR_CODE'].includes(result.error) ?
+        [[button('Sign in', 'signin')]] : undefined);
     } catch (error) {
       report(error);
       await say(chat, `The daily xSiTe check failed: ${error.message}`);
-    } finally {
-      reading = false;
     }
   }
-  // After a start later than the daily reading: its message, if it was never sent. It reads nothing, so it signs in nowhere.
-  async function missed(chat) {
-    const brief = await quietly(() => xsite.brief({}));
-    if (!brief) return;
-    await say(chat, briefText(brief, brief.days === 0), [[button('Open the list', 'todo')]]);
-    await quietly(() => xsite.brief({ sent: brief.key }));
-  }
-  // The rest of the message is worth sending without this part.
-  const quietly = async ask => {
-    try {
-      return await ask();
-    } catch (error) {
-      report(error);
-      return null;
-    }
-  };
 
   // A message from the server's automatic sign-in. Acknowledged after sending, so it is not lost.
   let noticed;
   async function notices(chat) {
-    if (reading) return;
     const found = await xsite.notice({});
-    if (!found || reading) return;
+    if (!found) return;
     if (found.id !== noticed) {
       await say(chat, found.text, found.signIn ? [[button('Sign in', 'signin')]] : undefined);
       noticed = found.id;
@@ -476,7 +365,7 @@ export function createBot({ telegram, xsite, userId, download, now = Date.now, r
     await xsite.notice({ seen: found.id });
   }
 
-  return { handle, daily, missed, notices };
+  return { handle, daily, notices };
 }
 
 // Milliseconds until the next time it is `hour` o'clock in Singapore.

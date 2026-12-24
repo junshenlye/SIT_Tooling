@@ -24,7 +24,7 @@ const sign = ({ issuer = TEAM, audience = AUD, expires = '5m', key = pair.privat
 async function system(t) {
   const server = createServer(async (request, response) => {
     const mcp = new McpServer({ name: 'fake', version: '1' });
-    for (const name of ['xsite_tasks', 'rbs_sneaky']) {
+    for (const name of ['xsite_search', 'rbs_sneaky']) {
       mcp.registerTool(name, { description: name, inputSchema: {} }, async () => ({ content: [{ type: 'text', text: name }] }));
     }
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
@@ -62,10 +62,10 @@ test('a signed request sees each system under its own name, and calls reach it',
   await client.connect(new StreamableHTTPClientTransport(new URL('/mcp', base),
     { requestInit: { headers: { 'cf-access-jwt-assertion': await sign() } } }));
   t.after(() => client.close());
-  assert.deepEqual((await client.listTools()).tools.map(tool => tool.name), ['door_check', 'xsite_tasks']);
+  assert.deepEqual((await client.listTools()).tools.map(tool => tool.name), ['door_check', 'xsite_search']);
   const check = await client.callTool({ name: 'door_check', arguments: {} });
   assert.match(check.content[0].text, /xsite: ready\nrbs: not answering|rbs: not answering\nxsite: ready/);
-  assert.equal((await client.callTool({ name: 'xsite_tasks', arguments: {} })).content[0].text, 'xsite_tasks');
+  assert.equal((await client.callTool({ name: 'xsite_search', arguments: {} })).content[0].text, 'xsite_search');
   assert.equal((await client.callTool({ name: 'rbs_find', arguments: {} })).isError, true);
   assert.equal((await client.callTool({ name: 'nope_x', arguments: {} })).isError, true);
 });

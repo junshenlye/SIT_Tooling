@@ -1,8 +1,8 @@
 // Everything the tool can do, in one place. The MCP and Telegram layers only call these.
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
+import { activity } from '../core/activity.js';
 import { addFile, checked, dropFile, sortOut, typeOf, withoutNames } from '../core/added.js';
-import { activity, agenda, outlook, tasks } from '../core/agenda.js';
 import { SNAPSHOT_DIR, XsiteError } from '../core/config.js';
 import { filePath, listFiles, outline, readText } from '../core/files.js';
 import { countedIn, fileTitles, findFiles, numbersIn, rankFiles, repair, vocabulary } from '../core/find.js';
@@ -15,20 +15,17 @@ import { evict, evictedId, keepDays, used } from '../core/retention.js';
 import * as session from '../core/session.js';
 import { hints, search } from '../core/search.js';
 import { trimesters } from '../core/catalog.js';
-import { createBrief } from '../core/brief.js';
 import { createShelf } from '../core/shelf.js';
-import { isTranscript } from '../core/transcript.js';
+import { isTranscript, NOTE } from '../core/transcript.js';
 import { folderFor } from '../core/snapshot.js';
-import { createTodo } from '../core/todo.js';
 
 const CODE_WAIT = 3 * 60_000;
 const SEND_LIMIT = 48 * 1024 * 1024; // Telegram refuses bigger documents from a bot.
 
-export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date.now, patience = 45_000, auto, days = keepDays() } = {}) {
+export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date.now, patience = 45_000, auto, days = keepDays(),
+  transcripts = process.env.XSITE_TRANSCRIPTS === '1' } = {}) {
   const shelf = createShelf(root, now);
   const searches = createSearchLog(root, now);
-  const todo = createTodo(root, now);
-  const morning = createBrief(root, now);
   // One browser at a time: two would write the saved session and the snapshot over each other.
   let queue = Promise.resolve();
   const inTurn = task => {
@@ -253,10 +250,6 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
   return {
     // Reading what is already on disk.
     overview: () => dated(readOverview(root)),
-    tasks: ({ module } = {}) => dated(tasks(root, now(), { ...(module && { module: String(module) }) })),
-    // Writes down work with a quote for each claim. It can add and correct, never tick off or remove.
-    save: input => todo.save(input),
-    todo: () => outlook(root, now()),
     activity: () => dated(activity(root, now())),
     module: ({ module, part, offset = 0 }) =>
       dated(readBrief(String(module ?? ''), part, Math.max(0, Number(offset) || 0), root)),
@@ -299,7 +292,8 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
       await shelf.opened(folder, name).catch(() => {});
       const title = (await fileTitles(folder)).find(entry => entry.name === name)?.title ?? name;
       const plain = value => value.toLowerCase().replace(/\.[a-z0-9]+$/, '').replace(/[^a-z0-9]+/g, '');
-      return plain(title) === plain(name) ? text : `On xSiTe this is titled "${title}".\n${text}`;
+      const said = isTranscript(name) ? `${text}\n\n${NOTE}` : text;
+      return plain(title) === plain(name) ? said : `On xSiTe this is titled "${title}".\n${said}`;
     },
     thread: ({ module, thread }) => readThread(module, thread, root),
     // What /files shows. `module` in each answer is the folder name, which names one module exactly.
@@ -364,11 +358,6 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
       index(await xsite.forums({ match: String(module ?? ''), snapshotDir: root }), 40))),
 
     // For the owner only.
-    async tick({ key, on }) {
-      if (typeof key !== 'string' || typeof on !== 'boolean') throw new XsiteError('INVALID_REQUEST', 'Give `key` and `on`.');
-      const all = on && !/^t\d+( |$)/.test(key) ? await agenda(root, now()) : null;
-      return todo.tick(key, on, all && [...all.tasks, ...all.undated].find(item => item.key === key));
-    },
     async login() {
       signing ??= startSignIn();
       return Promise.race([signing.asked, signing.done]);
@@ -379,10 +368,11 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
       current.answer(String(code ?? ''));
       return current.done;
     },
-    // The morning message, once a day. `sent` says that the one with that key arrived.
-    brief: async ({ sent } = {}) => (sent ? morning.sent(sent) : morning.next()) ?? null,
     // A transcript that the owner sent. The caption says the module and what it is; without a clear module it asks.
+    // With nothing given it only says whether it takes transcripts. An experiment, so off unless it is switched on.
     async addfile({ name, caption, data, module }) {
+      if (!transcripts) throw new XsiteError('EXPERIMENT_OFF', 'Reading lecture transcripts is an experiment and is switched off.');
+      if (name === undefined && data === undefined) return { state: 'ready' };
       const bytes = checked(name, data);
       const terms = trimesters((await folders()).sort());
       const modules = [...terms].sort(([, a], [, b]) => b.current - a.current || b.order - a.order)

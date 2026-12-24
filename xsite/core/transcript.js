@@ -5,6 +5,7 @@ import { decode } from './text.js';
 export const OTHER = '[other speaker]';
 export const WHO = `In a transcript, unmarked words are from whoever speaks most, usually the lecturer, and "${OTHER}" is anyone else. ` +
   "When a file names no speakers nothing is marked, so any of it may be a student's.";
+export const NOTE = `[A transcript can mishear words. ${WHO}]`;
 export const isTranscript = name => /\.(vtt|srt)$|transcript.*\.txt$/i.test(name ?? '');
 
 const TIME = String.raw`(?:(\d{1,3}):)?(\d{1,4}):(\d{1,2})(?:[.,]\d{1,3})?`;

@@ -44,7 +44,6 @@ try {
   const hour = Number(process.env.XSITE_DIGEST_HOUR ?? 8);
   if (hour >= 0 && hour < 24) {
     (async () => {
-      if ((Date.now() / 3_600_000 + 8) % 24 >= hour - 1 / 60) await bot.missed(userId).catch(report);
       for (;;) {
         // Counted from a minute ahead, so a timer that fires early cannot send it twice.
         await delay(untilHour(hour, Date.now() + 60_000) + 60_000);
