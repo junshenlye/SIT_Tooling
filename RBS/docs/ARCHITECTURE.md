@@ -59,7 +59,7 @@ sequenceDiagram
   S->>R: open booking page with cookies
   alt session expired
     S->>R: password from .env, once
-    Note over S,R: rejected or MFA blocks further tries
+    Note over S,R: rejected or MFA blocks further tries (a working session lifts an MFA block)
   end
   S->>R: read rooms and schedules
   S-->>C: result marked complete, partial or unverified

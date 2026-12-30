@@ -93,7 +93,7 @@ export async function writeSnapshot(root, modules, now = Date.now()) {
   await mkdir(root, { recursive: true, mode: 0o700 });
   const changed = [];
   const gaps = [];
-  const links = [];
+  const names = [];
   let first = true;
   for (const module of modules) {
     const folder = await folderFor(root, module);
@@ -107,7 +107,7 @@ export async function writeSnapshot(root, modules, now = Date.now()) {
     }
     await write(join(folder, 'data.json'), JSON.stringify({ taken: now, ...module }, null, 2));
     await write(join(folder, 'summary.md'), summary(module, now));
-    links.push(`- [${line(module.name)}](${encodeURI(folder.slice(root.length + 1))}/summary.md)`);
+    names.push(`- ${line(module.name)}`);
   }
   const due = upcoming(modules, now);
   const unread = modules.filter(module => module.unread > 0)
@@ -123,7 +123,7 @@ export async function writeSnapshot(root, modules, now = Date.now()) {
     '## Unread forum posts', unread.join('\n') || 'None found.',
     '## Since the last snapshot',
     first ? 'This is the first snapshot.' : changed.join('\n') || 'No changes found.',
-    '## Modules', links.join('\n'),
+    '## Modules', names.join('\n'),
   ].join('\n\n') + '\n');
   return { modules: modules.length, changes: first ? null : changed.length, upcoming: due.length, gaps: gaps.length };
 }
