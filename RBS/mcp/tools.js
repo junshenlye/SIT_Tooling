@@ -6,11 +6,12 @@ import { connect } from '../client/index.js';
 import { RbsError } from '../shared/config.js';
 import { createPlanner, MAX_ITEMS, WEEKDAYS } from './plan.js';
 import { createJobs } from './jobs.js';
+import { MAX_DAYS, snapshot } from './snapshot.js';
 import { kindOf, KINDS } from '../shared/kinds.js';
 import { currentHalfHour, today } from '../shared/time.js';
 
 const READS = new Set(['rbs_status', 'rbs_find_rooms', 'rbs_find_many', 'rbs_room_schedule', 'rbs_list_bookings',
-  'rbs_wait', 'rbs_limits']);
+  'rbs_wait', 'rbs_limits', 'rbs_snapshot']);
 const CHANGES = new Set(['rbs_prepare_bookings', 'rbs_book_plan', 'rbs_cancel_bookings']);
 const PURPOSES = [...new Set(Object.values(KINDS).flatMap(entry => entry.purposes))];
 const REASON = 'Plans changed'; // Remote cancellations. Text from outside is never written into RBS.
@@ -84,6 +85,15 @@ export function createMcpServer({ remote = false, booking = false, state = creat
       buildings: day.buildings ?? [], ...(first.earliest && { earliest: first.earliest }),
       ...(first.notice_days && { notice_days: first.notice_days }) };
   })));
+
+  register('rbs_snapshot', `Free time across many days (up to ${MAX_DAYS}) in one to three buildings (names are in ` +
+    'rbs_limits). Use it for "when is something free this week or month", then present it as a table by date. ' +
+    'A day or room that is not listed as free is not proof it is taken unless that day\'s status is "complete". ' +
+    'It reads one day at a time, so a month takes minutes: if it returns "running", call rbs_wait.',
+    { date, until: date, weekdays: z.array(z.enum(WEEKDAYS)).optional(), from: time.optional(), to: time.optional(),
+      duration: z.number().int().min(30).optional().describe('Minimum free minutes in one block, 60 if left out'),
+      buildings: z.array(z.string()).min(1).max(3), kind },
+    { readOnlyHint: true }, input => jobs.wait(jobs.start(options => snapshot(rbs, input, options))));
 
   register('rbs_prepare_bookings', 'Step 1 of booking. Asks RBS whether each wanted time is allowed and books ' +
     'NOTHING. Most important first: the weekly allowance (about 240 minutes of discussion rooms, see rbs_limits) ' +

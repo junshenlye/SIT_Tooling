@@ -44,7 +44,7 @@ test('MCP server lists its tools and returns structured failures', async t => {
   t.after(() => client.close());
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(tool => tool.name).sort(), ['rbs_book_plan', 'rbs_cancel_bookings', 'rbs_find_many',
-    'rbs_find_rooms', 'rbs_limits', 'rbs_list_bookings', 'rbs_login', 'rbs_prepare_bookings', 'rbs_room_schedule',
+    'rbs_find_rooms', 'rbs_limits', 'rbs_list_bookings', 'rbs_login', 'rbs_prepare_bookings', 'rbs_room_schedule', 'rbs_snapshot',
     'rbs_status', 'rbs_wait']);
   // On the same computer the purpose and the reason stay free text.
   const inputs = name => tools.find(tool => tool.name === name).inputSchema.properties;

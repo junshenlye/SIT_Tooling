@@ -100,6 +100,7 @@ something you did not write, such as a module page or an e-mail.
 | `rbs_status`, `rbs_login` | Check or start the server's sign-in | no |
 | `rbs_find_rooms`, `rbs_find_many`, `rbs_room_schedule` | Search, optionally `near` a building or room | no |
 | `rbs_limits` | Allowance left, buildings and, for kinds needing notice, the first day, for a date | no |
+| `rbs_snapshot` | Free time over up to 31 days in one to three buildings | no |
 | `rbs_list_bookings` | Your bookings | no |
 | `rbs_prepare_bookings` | Ask RBS what is allowed; repeats weekly, picks rooms if you give none | no |
 | `rbs_book_plan` | Book a prepared list | **yes** |

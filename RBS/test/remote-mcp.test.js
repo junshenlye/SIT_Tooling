@@ -16,7 +16,7 @@ process.env.RBS_TOKEN = 'test-token-'.padEnd(40, 'x');
 const { createMcpHttpServer } = await import('../mcp/http.js');
 
 const READING = ['rbs_find_many', 'rbs_find_rooms', 'rbs_limits', 'rbs_list_bookings', 'rbs_room_schedule',
-  'rbs_status', 'rbs_wait'];
+  'rbs_snapshot', 'rbs_status', 'rbs_wait'];
 const CHANGING = ['rbs_book_plan', 'rbs_cancel_bookings', 'rbs_prepare_bookings'];
 const item = { date: '2027-03-01', from: '10:00', to: '11:00', rooms: ['E6-04-05-DR303'], attendees: 3 };
 
