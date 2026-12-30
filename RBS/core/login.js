@@ -38,6 +38,15 @@ async function block(file, reason) {
 
 export const unlock = (file = BLOCK_FILE) => rm(file, { force: true });
 
+// For when RBS is seen to be signed in without the password: that attempt did get through, only slowly. A rejected
+// password, and a block file that cannot be read, stay until `unlock`.
+export async function liftDoubt(file = BLOCK_FILE) {
+  try {
+    const { reason } = JSON.parse(await readFile(file, 'utf8'));
+    if (reason === 'mfa' || reason === 'unclear') await unlock(file);
+  } catch { /* No block, or one that only `unlock` may lift. */ }
+}
+
 const onLoginHost = page => {
   const url = new URL(page.url());
   return url.protocol === 'https:' && url.hostname === LOGIN_HOST;
@@ -45,7 +54,8 @@ const onLoginHost = page => {
 
 // Submits the password at most once. isSignedIn(page) opens and verifies the booking page.
 export async function autoSignIn(page, { username, password }, isSignedIn,
-  { file = BLOCK_FILE, timeout = 30_000 } = {}) {
+  // SIT can be slow. With the page loads before it, this still ends well inside the server's time for one job.
+  { file = BLOCK_FILE, timeout = 45_000 } = {}) {
   await assertNotBlocked(file);
   try {
     await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded', timeout: 20_000 });

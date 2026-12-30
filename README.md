@@ -23,7 +23,7 @@ Self-hosted tools that cut the clicking out of everyday systems at the Singapore
 - **Secrets stay on your machine.** Settings files are git-ignored; only `*.example` templates are committed.
 - **Gentle on the real systems.** One request at a time. The only thing that runs unasked is one reading of xSiTe each morning.
 - **Honest answers.** An unclear result is reported as unclear, never as success.
-- **Nothing changes without your yes.** Booking and cancelling each take an explicit confirmation. xSiTe is only read.
+- **Nothing changes unless you ask.** Booking and cancelling need your tap, or a request to Claude that names them. xSiTe is only read.
 
 ## What you can do
 

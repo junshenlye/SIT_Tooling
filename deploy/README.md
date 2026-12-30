@@ -11,7 +11,7 @@ Four containers, one per responsibility. All but `cloudflared` run from the same
 | Container | Runs | Responsible for | Holds |
 | --- | --- | --- | --- |
 | `cloudflared` | the tunnel | the way in from the internet | the tunnel token |
-| `claude` | hub, RBS MCP, xSiTe MCP | what Claude can do | no SIT password, no way to book or post |
+| `claude` | hub, RBS MCP, xSiTe MCP | what Claude can do | no SIT password, no way to post; the booking token |
 | `telegram` | router, RBS bot, xSiTe bot | what you can do from your phone | the bot token, the booking token, the xSiTe owner token (sign-in, files) |
 | `core` | RBS server, xSiTe server | signing in to SIT and doing the work | your SIT password and sessions |
 
@@ -24,7 +24,7 @@ One Claude connector carries both systems. No port is opened on your network.
 | Sign in to xSiTe or read it again | Telegram: `/xsite` |
 | Get a file on your phone | Telegram: `/files` |
 | Find a room | Claude or the RBS bot |
-| **Book** or cancel a room | the RBS bot |
+| **Book** or cancel a room | Claude or the RBS bot |
 
 Booking and xSiTe commands are in the same Telegram bot. Every morning (8:00 Singapore) it reads xSiTe, and messages you only if it needs a sign-in or the reading
 failed. A server that is completely down therefore says nothing.
@@ -119,10 +119,56 @@ Ask Claude to "use the door check tool": it says which systems are answering.
 
 ## What a model can and cannot do
 
-It can read, download, and put a file under Saved in your `/files`. It **cannot** sign in, post, book or cancel: the
-containers it talks to hold no SIT password and no token that allows those. With `XSITE_AUTO_SIGNIN=1`, reading xSiTe
-after the session has expired makes `core` try the password once; the model still never sees or chooses it. Text from forums and announcements is
-written by other people.
+It can read, download, put a file under Saved in your `/files`, and **book and cancel rooms and facilities as you**.
+It **cannot** sign in or post: the containers it talks to hold no SIT password. With `XSITE_AUTO_SIGNIN=1`, reading
+xSiTe after the session has expired makes `core` try the password once; the model still never sees or chooses it.
+Text from forums and announcements is written by other people.
+
+## Booking from Claude
+
+`compose.yaml` ships with this **on** (`RBS_MCP_BOOKING: "1"` on `claude`).
+
+**What it exposes.** Whoever controls your signed-in Claude account or Access session can book any room or facility
+RBS allows you, and cancel all your upcoming bookings, possibly with penalties. The `claude` container also runs the
+hub and the xSiTe MCP under the same user, so all of it can read the booking token. Your SIT password, cookies and
+`unlock` stay out of reach.
+
+**Text written by others.** A module page or forum post can try to talk the model into booking or cancelling. The
+tool descriptions say only your own words count, but that is an instruction, not a lock: the server cannot know why
+a tool was called. In the connector's tool permissions, keep `rbs_book_plan` and `rbs_cancel_bookings` on **ask
+every time**. That prompt is the one check a person makes.
+
+What the code does enforce: a plan is prepared first, lasts 15 minutes, works once and holds at most 20 bookings;
+each is sent once, stopping at the first unclear outcome; purpose and cancellation reason are fixed texts; a
+cancellation must match room, date and time of that booking. RBS's weekly allowance limits booking, not cancelling.
+
+**Cannot be done, and why.**
+
+- All-day study in discussion rooms: RBS allows about 240 minutes a week. Nothing here works round a rule.
+- Rooms needing a supporter or purpose category, and labs: website only.
+- Booking later, waiting lists, waiting for a cancellation: no scheduler, so nothing changes unattended. It is not
+  known that RBS has an opening date at all.
+- "Near" across buildings: RBS gives no distances.
+- Moving a booking: cancelling and booking again could lose both.
+- A Telegram message about what Claude booked: `claude` has no bot token, on purpose.
+- Signing RBS in by hand from Claude. `core` signs in by itself when a request needs it.
+
+**Switch it off.** Set `RBS_MCP_BOOKING: "0"` in `compose.yaml`, then `deploy/sit.sh up`. Claude keeps searching; the
+Telegram bot keeps booking. An update that replaces or resets `compose.yaml` switches it on again. The token stays
+mounted in `claude`; to remove it from there too, delete that service's `volumes` lines. To cut Claude off at once,
+remove the connector in claude.ai. A booking being sent when you do any of this may still go through: check your
+bookings.
+
+**First release.** Because the file ships with booking on:
+
+1. Set `RBS_MCP_BOOKING: "0"`, run `deploy/sit.sh up`, and check that Claude can read and search.
+2. Set the connector's permissions as above, set it to `"1"`, and run `deploy/sit.sh up`.
+3. Make the first real booking yourself: one item, more than a day ahead. Cancel it if you like.
+
+**The booking token** is `data/rbs/book-token`, made by `sit.sh` (readable only by you; the containers run as your
+user). Start the service with `sit.sh`, not `docker compose`. To replace the token: `deploy/sit.sh down`, delete the
+file, `deploy/sit.sh up`. Containers hold on to the old file until they are made again. If `data/rbs/book-token` is
+a **folder** (an earlier start without `sit.sh`), run `down`, remove it with `rmdir`, then `up`.
 
 ## If it stops working
 
@@ -145,5 +191,6 @@ Each system keeps its own sign-in block: after a rejected password, fix `sit.env
 
 - `secrets/sit.env` holds your school password in plain text. Anyone with root or Docker on the machine can read it.
 - Cloudflare can see the traffic between Claude and your server, including marks and forum posts.
-- Your Cloudflare and Claude accounts are now keys to this. Turn on two-factor sign-in for both.
+- Your Cloudflare and Claude accounts are now keys to this, including booking and cancelling in your name. Turn on
+  two-factor sign-in for both.
 - Check that SIT's IT rules allow automated sign-in and booking.

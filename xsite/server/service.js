@@ -8,7 +8,7 @@ import { filePath, listFiles, outline, readText } from '../core/files.js';
 import { countedIn, fileTitles, findFiles, numbersIn, rankFiles, repair, vocabulary } from '../core/find.js';
 import { PAGE, checkFinding, createSearchLog } from '../core/finding.js';
 import { index } from '../core/forums.js';
-import { checkup, failedRefresh, healthReport, markTold, prepare, staleness } from '../core/health.js';
+import { checkup, failedRefresh, healthReport, markTold, prepare, readingDue, staleness } from '../core/health.js';
 import { findModule, readBrief, readOverview, readThread } from '../core/library.js';
 import { isCurrent } from '../core/modules.js';
 import { evict, evictedId, keepDays, used } from '../core/retention.js';
@@ -22,11 +22,12 @@ import { folderFor } from '../core/snapshot.js';
 const CODE_WAIT = 3 * 60_000;
 const QUICK = 4 * 60_000; // Less than a client waits, so that it hears why.
 const LONG = 30 * 60_000; // A refresh, a whole module, or a sign-in that waits for a code.
+const CATCH_UP_GAP = 60 * 60_000; // Between readings that nobody asked for.
 const SEND_LIMIT = 48 * 1024 * 1024; // Telegram refuses bigger documents from a bot.
 
 export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date.now, patience = 45_000, auto, days = keepDays(),
   transcripts = process.env.XSITE_TRANSCRIPTS === '1', quickMs = QUICK, longMs = LONG, graceMs = 15_000,
-  onWedged = () => {} } = {}) {
+  onWedged = () => {}, catchUp = false } = {}) {
   const shelf = createShelf(root, now);
   const searches = createSearchLog(root, now);
   // One browser at a time: two would write the saved session and the snapshot over each other.
@@ -165,7 +166,9 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
 
   let running; // The refresh under way.
   let last; // How the newest refresh ended.
+  let tried = -Infinity; // When the newest refresh was started.
   function startRefresh() {
+    if (!running) tried = now();
     // Each step signs in by itself if it must: running the first ones twice would make new posts look old.
     running ??= inTurn(async inTime => {
       const taken = await signedIn(inTime, () => xsite.snapshot({ snapshotDir: root }));
@@ -217,8 +220,16 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
     return state;
   }
 
+  // With `catchUp`, a reading that is over a day old is replaced in the background, whether or not the server was on
+  // when the daily one was due. The answer does not wait: it comes from disk and says that a reading is under way.
+  async function note() {
+    if (catchUp && !running && !signing && now() - tried >= CATCH_UP_GAP && await readingDue(root, now()) &&
+      // Looked at again: several answers can be asked for at once.
+      !running && now() - tried >= CATCH_UP_GAP && (await folders()).length) void startRefresh();
+    return staleness(root, now(), Boolean(running));
+  }
   // An answer from an old reading says so.
-  const dated = async text => (await Promise.all([staleness(root, now()), text])).join('');
+  const dated = async text => (await Promise.all([note(), text])).join('');
   const moduleFolder = module => findModule(String(module ?? ''), root);
   const folders = async () => (await readdir(root, { withFileTypes: true }).catch(() => []))
     .filter(entry => entry.isDirectory()).map(entry => entry.name);
@@ -375,6 +386,7 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
     },
 
     // Reading xSiTe.
+    due: async () => ({ due: await readingDue(root, now()) }),
     status: () => running || signing ? Promise.resolve({ state: 'busy', last }) :
       inTurn(async () => ({ ...await status(), last, health: await healthReport(root, now()) })),
     async refresh() {

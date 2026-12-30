@@ -1,4 +1,5 @@
-// Booking needs a second secret, so that a client holding only RBS_TOKEN (such as the agent) cannot book.
+// Booking needs a second secret: RBS_TOKEN alone (all the command line sends) cannot book or cancel. The bot and
+// the MCP server on this computer send it; the remote MCP server only when RBS_MCP_BOOKING is 1.
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';

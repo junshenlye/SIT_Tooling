@@ -25,8 +25,9 @@ export async function findModule(match, root = SNAPSHOT_DIR) {
     `${found.length ? 'Several modules match' : 'No module matches'}. Use one of: ${(found.length ? found : all).join(', ')}`);
 }
 
-export const readOverview = (root = SNAPSHOT_DIR) =>
-  readFile(join(root, 'overview.md'), 'utf8').catch(() => { throw missing(); });
+// An overview written by an earlier version links to files that a model cannot open, so only the name is kept.
+export const readOverview = (root = SNAPSHOT_DIR) => readFile(join(root, 'overview.md'), 'utf8')
+  .then(text => text.replace(/^- \[(.*)\]\([^)\s]*\/summary\.md\)$/gm, '- $1'), () => { throw missing(); });
 
 export async function readModule(match, root = SNAPSHOT_DIR) {
   const folder = await findModule(match, root);

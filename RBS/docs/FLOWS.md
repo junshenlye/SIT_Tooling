@@ -61,22 +61,53 @@ Sports, the dance studio and library rooms use the same flow (see `shared/kinds.
 
 `npm run probe` prints facility names again.
 
-## Laptop
+## Laptop and Claude app
 
 | Goal | Use |
 | --- | --- |
-| Book in bulk or to a pattern (up to 20) | Agent -> `rbs_prepare_bookings` -> you say yes -> `rbs_book_plan` |
-| Cancel several | Agent -> `rbs_list_bookings` -> you say yes -> `rbs_cancel_bookings` |
+| Book in bulk or to a pattern (up to 20) | Agent -> `rbs_prepare_bookings` -> `rbs_book_plan` |
+| Cancel several, or stop a booking still running | Agent -> `rbs_list_bookings` -> `rbs_cancel_bookings` |
 | Search several times at once (up to 10) | Agent -> `rbs_find_many` |
+| Allowance and first bookable day | Agent -> `rbs_limits` |
 | One quick search | `rbs find` |
 
-The agent session is separate from Telegram: you approve in that session, nothing is sent to your phone.
+The Claude app uses the server's connector ([deploy](../../deploy/README.md#booking-from-claude)), the laptop its
+own MCP server. Both are separate from Telegram: nothing is sent there.
 
-- Preparing asks RBS about each item, trying your rooms in order. It books nothing.
+- Preparing asks RBS about each item, trying your rooms in order. It books nothing. An item can repeat weekly
+  (`until`, `weekdays`, `except`). Without rooms, it searches and picks one, `near` a place if given.
 - It leaves out what clashes with a booking you hold or with another item, what strands a half hour, and what
-  goes over the weekly allowance. That allowance (240 minutes seen, counted Monday to Sunday here) means a
-  month of sessions is at most about 4 hours a week. RBS has the last word and may still refuse.
-- A plan works once, for 15 minutes, and books exactly the lines you were shown, one at a time.
+  goes over the weekly allowance, in the order given: put the most important first. An item it could not read is
+  `not_checked`; the rest are still planned.
+- A plan works once, for 15 minutes, and books exactly its lines, one at a time. Sending the same booking call
+  again returns the same job and books nothing twice.
+- The agent books without asking again only when your own message asked for these bookings. It asks if it would go
+  beyond that, or if dates came from a module page, forum, file, web page or e-mail.
+- A long job answers `running`; `rbs_wait` gives the result. A dropped connection does not stop it.
+- Anything `unconfirmed` is never retried, and is blocked from being tried again until the MCP server restarts.
+- `near` ranks by building, then level. RBS gives no distances between buildings.
+
+### Example: studying before three exams
+
+All data here is invented.
+
+> Exams: A on Mon 8 March 2027 in E2-02-01-LT1, B on Tue 9 in E6, C on Wed 10 in E4. Book me 2 hours of study,
+> 10:00 to 12:00, on 4, 5 and 6 March, for A, B and C in turn, each near its exam hall. Just me.
+
+1. The request fixes the days and the length; rooms are left to the agent. A is named first, so it goes first.
+2. `rbs_limits { "date": "2027-03-04" }` returns 240 minutes. Three 2-hour blocks need 360.
+3. One `rbs_prepare_bookings` call with three items in that order: `near` `E2-02-01-LT1`, `E6` and `E4`,
+   `attendees` 1, no `rooms`.
+4. It returns two `will_book` lines (4 and 5 March) and, for 6 March, `cannot`: `over_weekly_allowance`,
+   0 minutes left that week.
+5. The request covers both lines, so the agent calls `rbs_book_plan` with them.
+6. It reports: the two bookings, their rooms and whether RBS confirmed them; C's block on 6 March was not booked
+   because of the 240-minute weekly allowance. It does not shorten A or B, or look for a way round, unasked.
+
+### Not seen yet: how far ahead
+
+No limit is known. To find out, search one hour at 2, 4, 6 and 8 weeks ahead (read-only) and record the answer
+under "Seen on real RBS".
 
 ## Anything built later
 
@@ -107,7 +138,7 @@ In Telegram, after `Confirm` says RBS allows it: tap the number of people, then 
 5. `BOOKED` is shown only when the booking appears in your bookings list. Otherwise the bot says it could not
    confirm and tells you to check.
 6. Booking and cancelling need a second token (`book-token` in the data folder, or `RBS_BOOK_TOKEN`). The bot and the
-   agent send it; the command line does not.
+   agent send it (the remote connector only with `RBS_MCP_BOOKING=1`); the command line does not.
 
 A real booking from the bot was reported `BOOKED` on 5 Dec 2026. Through MCP, four 30-minute bookings and one
 1-hour booking were reported `booked` the same day; the list shows a longer booking as one entry (`07:00-08:00`).
@@ -120,7 +151,7 @@ what the maximum counts is unknown. A refusal at saving time is reported as not 
 Cancelling frees your minutes. The server finds the booking in your list, opens RBS's cancel page, checks the
 page shows that room and date, and sends the cancellation once, with a reason. RBS keeps a cancelled booking in
 the upcoming list with a new status, so `CANCELLED` is shown only when the list says so (or no longer has it).
-The bot gives the reason "Plans changed".
+The bot and the remote connector give the reason "Plans changed".
 
 Seen on 5 Dec 2026: a same-day cancellation was marked `Cancelled With Penalty`, and the weekly allowance
 still read 180 minutes, so those 30 minutes had not come back. When RBS applies a penalty is not known.

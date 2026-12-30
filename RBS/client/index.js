@@ -53,6 +53,6 @@ export function createClient({ url, token, bookToken, allowHttp = false }) {
   };
 }
 
-// Only an interface where a person says yes (the bot's buttons, or the agent app's prompt) asks for `booking`.
+// Only an interface acting on a person's request (the bot's buttons, or the MCP tools for an agent) asks for `booking`.
 export const connect = async ({ booking = false } = {}) => createClient({ ...await clientSettings(),
   ...(booking && { bookToken: await tokenForBooking() }) });
