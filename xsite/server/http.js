@@ -4,7 +4,8 @@ import { MAX_ADDED } from '../core/added.js';
 import { XsiteError } from '../core/config.js';
 
 const ROUTES = new Set(['overview', 'activity', 'module', 'files', 'read', 'search', 'hints', 'health', 'find', 'favourite',
-  'thread', 'shelf', 'catalog', 'pin', 'due', 'status', 'refresh', 'download', 'forums']);
+  'thread', 'shelf', 'catalog', 'pin', 'due', 'status', 'refresh', 'download', 'forums',
+  'recordings', 'zoom']);
 // These need the second token.
 export const OWNER_ROUTES = new Set(['login', 'code', 'notice', 'file', 'addfile', 'dropfile']);
 for (const route of OWNER_ROUTES) ROUTES.add(route);

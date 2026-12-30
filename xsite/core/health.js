@@ -67,7 +67,7 @@ const DETAILS = new Set(['titles', 'due dates', 'announcement texts', 'content t
 const collapsed = (had, has) => (had >= ENOUGH && has === 0) || (had >= 5 && has < had * 0.6);
 
 // `modules` is how many xSiTe listed this time.
-export async function checkup({ root = SNAPSHOT_DIR, modules, downloads = [], failedForums = [], prepared = new Map(), finding, now = Date.now() }) {
+export async function checkup({ root = SNAPSHOT_DIR, modules, downloads = [], failedForums = [], prepared = new Map(), recordings = [], finding, now = Date.now() }) {
   const before = await loadHealth(root);
   const folders = (await readdir(root, { withFileTypes: true }).catch(() => [])).filter(entry => entry.isDirectory())
     .map(entry => join(root, entry.name));
@@ -120,6 +120,10 @@ export async function checkup({ root = SNAPSHOT_DIR, modules, downloads = [], fa
     total.large += large.length;
     if (state !== 'ok' && state !== 'unavailable') problems.push(`${line(name)}: files could not be listed.`);
     if (failed.length) problems.push(`${line(name)}: ${failed.length} files did not download: ${failed.slice(0, 3).map(line).join(', ')}.`);
+  }
+  for (const { name, state, failed } of recordings) {
+    if (state === 'failed') problems.push(`${line(name)}: Zoom recordings could not be listed.`);
+    if (failed) problems.push(`${line(name)}: ${failed} Zoom recordings could not be fetched.`);
   }
   const worse = finding && decay(finding, before?.finding?.best, now);
   if (worse) problems.push(...worse.problems);

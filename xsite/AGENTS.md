@@ -19,7 +19,10 @@ are thin. Forum posts name classmates, and `snapshot/` is personal data: read it
   for (refresh, download, forums, a missing file). After logout nothing signs in.
 - Downloaded files are a cache (`core/retention.js`). Never clear a file that is under Saved (`core/shelf.js`), and
   clear nothing if the list of saved files cannot be read.
-- Transcripts (`core/transcript.js`) are an experiment, off unless `XSITE_TRANSCRIPTS=1` on the server. They hold other
+- Zoom (`core/zoom.js`, on with `XSITE_ZOOM=1`) uses only the files that Zoom's own Download button gives. Where a host
+  switched it off, give the link: never read the player's transcript panel or capture its video. A passcode is used once,
+  and never stored or printed. No meeting topic is kept or shown, only its week, kind and numbers. MCP saves no video.
+- Sending transcripts by Telegram is an experiment, off unless `XSITE_TRANSCRIPTS=1`. Every transcript holds other
   people's words, stay on the server, and no speaker's name may reach a model: the `file` route, which gives the file as it
   is, is owner-only. `test/names.test.js` measures names shown and words lost. Files that the owner adds (`core/added.js`)
   are owner-only, never cleared, and only those can be removed again.
