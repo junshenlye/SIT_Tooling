@@ -1,7 +1,8 @@
 # The whole service, one container per responsibility. Run it through sit.sh, which prepares the files it needs.
 #
 #   cloudflared  the way in from the internet
-#   claude       what Claude talks to. No SIT password; it cannot sign in, post, book or cancel
+#   claude       what Claude talks to. No SIT password; it cannot sign in or post. It can book and cancel rooms,
+#                unless RBS_MCP_BOOKING is "0" (see README.md)
 #   telegram     what you talk to. It can book when you tap, and pass on a sign-in code. No SIT password
 #   core         signs in to SIT and does the work. The only one with your password
 name: sit
@@ -16,6 +17,16 @@ x-app: &app
   <<: *common
   image: sit-app:local
   user: "${SIT_UID:-1000}:${SIT_GID:-1000}"
+
+# One file, never its folder, which holds the session. sit.sh makes it. Without create_host_path, Docker would
+# put a folder where a missing file belongs.
+x-book-token: &book-token
+  type: bind
+  source: ./data/rbs/book-token
+  target: /data/rbs/book-token
+  read_only: true
+  bind:
+    create_host_path: false
 
 services:
   cloudflared:
@@ -44,6 +55,11 @@ services:
       RBS_URL: http://core:8787
       RBS_ALLOW_HTTP: "1"
       XSITE_URL: http://core:8788
+      # Booking and cancelling from Claude. "0" switches it off; then run sit.sh up.
+      RBS_MCP_BOOKING: "1"
+      RBS_DATA_DIR: /data/rbs
+    volumes:
+      - *book-token
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 30s
@@ -73,7 +89,7 @@ services:
       XSITE_BOT_URL: http://127.0.0.1:8791
     volumes:
       # Only the tokens for booking and for signing in to xSiTe. No password, no cookies.
-      - ./data/rbs/book-token:/data/rbs/book-token:ro
+      - *book-token
       - ./data/xsite/owner-token:/run/secrets/owner-token:ro
     networks: [telegram-core]
     depends_on: [core]
