@@ -156,9 +156,10 @@ export function createSession({ launch = launchContext, prepare, credentials = l
     }
   }
 
+  // A sign-in block stays: only `unlock` lifts it, or the next request would repeat a rejected password.
   async function signOut() {
     await close();
-    await Promise.all([sessionFile, blockFile].map(file => rm(file, { force: true })));
+    await rm(sessionFile, { force: true });
   }
 
   return { run, close, signOut, signedInAt: () => current?.signedInAt };

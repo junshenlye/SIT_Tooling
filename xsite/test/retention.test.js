@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { saveFiles } from '../core/download.js';
 import { listFiles } from '../core/files.js';
 import { evict, keepDays } from '../core/retention.js';
@@ -94,4 +95,21 @@ test('a refresh clears files of open modules only', async () => {
   end = null;
   assert.equal((await service.refresh()).state, 'done');
   assert.deepEqual(await readdir(files), ['.saved.json']);
+});
+
+test('a cleared file is refused at once during a refresh, and nothing is fetched', async () => {
+  await age('Week 1.txt', 4);
+  await evict(folder, 3);
+  let finish;
+  let fetched = 0;
+  const service = createService({ root, patience: 5, xsite: { check: async () => ({ state: 'active' }), download: async () => { fetched++; return []; },
+    snapshot: () => new Promise((_, reject) => { finish = () => reject(new Error('over')); }) } });
+  assert.deepEqual(await service.refresh(), { state: 'running' });
+  for (const route of ['file', 'read', 'pin']) {
+    await assert.rejects(Promise.race([service[route]({ module: 'networks', file: 'week 1' }),
+      new Promise((_, reject) => setTimeout(reject, 1000, new Error(`${route} waited`)))]), { code: 'BUSY' }, route);
+  }
+  assert.equal(fetched, 0);
+  finish();
+  while ((await service.status()).state === 'busy') await delay(5); // It writes how it ended into the folder.
 });

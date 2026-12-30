@@ -1,6 +1,6 @@
 // End to end through HTTP and a real headless Chrome, against the fake SIT.
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -332,4 +332,13 @@ test('reads close together share one page load, and an expired one is still noti
 test('a big overview adds one picture of every building', async () => {
   const result = await call('overview', { date, big: true });
   assert.equal(Buffer.from(result.big, 'base64').subarray(1, 4).toString(), 'PNG');
+});
+
+test('logout forgets the session but never lifts a sign-in block: only unlock does', async () => {
+  const [sessionFile, blockFile] = ['out-session.json', 'out-block.json'].map(name => join(directory, name));
+  await writeFile(sessionFile, '{}');
+  await writeFile(blockFile, JSON.stringify({ reason: 'rejected', at: 1 }));
+  await createService({ session: createSession({ sessionFile, blockFile }) }).logout();
+  await assert.rejects(readFile(sessionFile), { code: 'ENOENT' });
+  assert.equal(JSON.parse(await readFile(blockFile, 'utf8')).reason, 'rejected');
 });

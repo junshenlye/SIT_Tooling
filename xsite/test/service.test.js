@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { strToU8, zipSync } from 'fflate';
 import { createClient } from '../client/index.js';
 import { createHttpServer } from '../server/http.js';
@@ -73,6 +74,7 @@ test('a long refresh answers "running" instead of holding the caller', async () 
   assert.equal((await service.status()).state, 'busy');
   finish();
   assert.equal((await service.refresh()).state === 'failed', false);
+  while ((await service.status()).state === 'busy') await delay(5); // It writes how it ended into the folder.
 });
 
 test('only the owner token can sign in', async t => {

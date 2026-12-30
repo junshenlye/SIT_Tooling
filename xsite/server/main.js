@@ -17,7 +17,11 @@ async function ownerToken() {
 }
 
 try {
-  const server = createHttpServer({ service: createService({ auto: createAutoSignIn() }), token: process.env.XSITE_TOKEN,
+  const onWedged = () => {
+    console.error('A browser job would not stop. Exiting so the server can restart clean.');
+    setTimeout(() => process.exit(1), 500);
+  };
+  const server = createHttpServer({ service: createService({ auto: createAutoSignIn(), onWedged }), token: process.env.XSITE_TOKEN,
     ownerToken: await ownerToken() });
   const host = process.env.XSITE_HOST || '127.0.0.1';
   const port = Number(process.env.XSITE_PORT || 8788);
