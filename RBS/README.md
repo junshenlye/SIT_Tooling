@@ -5,6 +5,7 @@ through the Resource Booking System.
 
 - **On your phone:** a button-only Telegram bot. No typing, no AI.
 - **On your laptop:** an MCP server, so an AI agent can handle patterns such as "every Thursday until exams".
+- **In the Claude app, anywhere:** the same tools as a connector, when run with [deploy](../deploy/README.md).
 - **In your terminal:** a read-only command line.
 
 All three talk to one small server you run yourself, which is the only thing that touches RBS.
@@ -16,7 +17,7 @@ All three talk to one small server you run yourself, which is the only thing tha
 | | Telegram | Agent (MCP) | Command line |
 | --- | :---: | :---: | :---: |
 | Find free rooms | ✅ picture per building | ✅ | ✅ |
-| Remaining allowance | ✅ | ✅ when preparing | |
+| Remaining allowance | ✅ | ✅ | |
 | Your bookings | ✅ | ✅ | ✅ |
 | Book | ✅ one block at a time | ✅ up to 20 at once | |
 | Cancel | ✅ | ✅ up to 20 at once | |
@@ -90,20 +91,32 @@ claude mcp add sit-rbs -- node /absolute/path/to/SIT_Tooling/RBS/mcp/server.js
 ```
 
 Other clients: see [mcp/examples](mcp/examples/). Then ask in plain words, for example
-*"Book an E2 level 4 room every Thursday in December, 2 to 3pm, for 4 people."* The agent prepares a list, you say
-yes, it books exactly that list.
+*"Book an E2 level 4 room every Thursday in March, 2 to 3pm, for 4 people."* The agent prepares a list and books
+exactly that list. It asks you first only when the list goes beyond what you asked, or the dates came from
+something you did not write, such as a module page or an e-mail.
 
 | Tool | Does | Changes RBS |
 | --- | --- | :---: |
 | `rbs_status`, `rbs_login` | Check or start the server's sign-in | no |
-| `rbs_find_rooms`, `rbs_find_many`, `rbs_room_schedule` | Search | no |
+| `rbs_find_rooms`, `rbs_find_many`, `rbs_room_schedule` | Search, optionally `near` a building or room | no |
+| `rbs_limits` | Allowance left, buildings and, for kinds needing notice, the first day, for a date | no |
+| `rbs_snapshot` | Free time over up to 31 days in one to three buildings | no |
 | `rbs_list_bookings` | Your bookings | no |
-| `rbs_prepare_bookings` | Ask RBS what is allowed | no |
+| `rbs_prepare_bookings` | Ask RBS what is allowed; repeats weekly, picks rooms if you give none | no |
 | `rbs_book_plan` | Book a prepared list | **yes** |
-| `rbs_cancel_bookings` | Cancel listed bookings | **yes** |
+| `rbs_cancel_bookings` | Cancel listed bookings, after stopping a booking still running | **yes** |
+| `rbs_wait` | Wait for a job that reported `running` | no |
 
-Leave the last two on "ask every time" in your agent app: that prompt is your last check. What the tools return
-goes to your agent's model provider.
+Leave `rbs_book_plan` and `rbs_cancel_bookings` on "ask every time" in your agent app. When to ask is otherwise
+only an instruction to the model, which text it reads can fool; that prompt is the one check a person makes. What
+the tools return goes to your agent's model provider.
+
+Preparing, booking, cancelling and `rbs_find_many` can take longer than one call: after 45 seconds they answer
+`running` with a `job_id`, and `rbs_wait` fetches the result (kept 60 minutes, lost if the MCP server restarts).
+
+Through the remote connector there is no `rbs_login`, the purpose is one of the fixed texts for that kind, and the
+cancellation reason is always "Plans changed". [deploy](../deploy/README.md#booking-from-claude) says what this
+exposes and how to switch it off.
 
 ## Command line
 
@@ -150,7 +163,9 @@ Neither it nor `.env` is encrypted: anything running as that user can read them.
 
 ## Known limits
 
-- The weekly allowance (240 minutes seen) is counted Monday to Sunday here; RBS has the last word.
+- The weekly allowance (240 minutes seen for discussion rooms) is counted Monday to Sunday here; RBS has the last
+  word. All-day study in discussion rooms is not possible.
+- How far ahead RBS takes bookings is unknown. There is no waiting list or scheduler.
 - Late cancellations can carry a penalty. The cutoff is unknown.
 - RBS mentions a maximum of 5 bookings; what it counts is unknown.
 - Rooms needing a supporter or a purpose category must be booked on the website.
