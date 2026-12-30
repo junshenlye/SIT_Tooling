@@ -39,7 +39,7 @@ function player({ video = true, button = true, files = [] } = {}) {
     return found;
   };
   return { done, page: {
-    locator: selector => locator(selector === 'video' ? video : true),
+    locator: selector => locator(selector === 'video, audio' ? video : true),
     getByRole: (_, { name }) => name === 'Watch Recording' ? { click: async () => {} } : locator(button),
     on: (_, handler) => { listen = handler; },
     waitForTimeout: async () => {},
@@ -225,28 +225,82 @@ test('a refresh saves recordings, and goes on when Zoom fails', async t => {
   assert.ok(result.problems.some(problem => problem.includes('Zoom')));
 });
 
-// The Zoom page inside xSiTe, as far as the code goes through it, with the player behind it.
-test('walks from the module page through the list to the player', async t => {
-  const { folder } = await temporary(t);
+// The Zoom page inside xSiTe, as far as the code goes through it, with the player behind it. The player opens on a
+// passcode page, whose address is not the one to keep.
+function zoomSite({ tiles = 1, passcode = 'fake-code', ...setup } = {}) {
   const clicked = [];
   const list = [['Week 4 Lecture', '912 3456 7890', 'Jan 26, 2026 10:00 AM']];
-  const popup = player({ files: FILES }).page;
-  Object.assign(popup, { waitForURL: async () => {}, url: () => 'https://a.zoom.us/rec/play/k?pwd=secret', close: async () => {} });
+  let address = 'https://a.zoom.us/rec/component-page?x=1';
+  const popup = player(setup).page;
+  const answer = popup.getByRole;
+  Object.assign(popup, { waitForURL: async () => {}, url: () => address, close: async () => {},
+    getByRole: (role, options) => options.name === 'Watch Recording' ?
+      { click: async () => { address = 'https://a.zoom.us/rec/play/k?pwd=secret'; } } : answer(role, options) });
   const element = (name, more = {}) => ({ first: () => element(name, more), waitFor: async () => {},
     click: async () => { clicked.push(name); }, count: async () => 0, ...more });
   const rows = { first: () => element('row'), count: async () => list.length, nth: i => ({
     locator: selector => selector === 'td' ? { allInnerTexts: async () => list[i] } : element('open') }) };
   const frame = { url: () => 'https://applications.zoom.us/lti', getByText: text => element(text),
-    locator: selector => selector.includes('tbody') ? rows : element(selector),
-    evaluate: async task => String(task).includes('readText') ? 'fake-code' : undefined };
+    locator: selector => selector.includes('tbody') ? rows : selector.includes('play Recording') ?
+      element('picture tile', { count: async () => tiles }) : element(selector),
+    evaluate: async task => String(task).includes('readText') ? passcode : undefined };
   const page = { goto: async address => clicked.push(address), frames: () => [frame], waitForTimeout: async () => {},
     locator: () => element('link', { getAttribute: async () => '/d2l/common/dialogs/quickLink/quickLink.d2l?type=lti' }),
     context: () => ({ grantPermissions: async () => {}, waitForEvent: async () => popup }) };
+  return { page, clicked };
+}
 
+test('walks from the module page through the list to the player of the picture', async t => {
+  const { folder } = await temporary(t);
+  const { page, clicked } = zoomSite({ files: FILES });
   const listed = await zoomPages.list(page, 77);
   assert.deepEqual(listed.rows.map(row => [row.label, row.date]), [['Week 4 Lecture', '2026-01-26 10:00']]);
   const got = await zoomPages.fetch(page, 77, listed.rows[0].id, { draft: join(folder, 'draft'), settle: 0 });
   assert.equal(got.link, 'https://a.zoom.us/rec/play/k');
   assert.match(got.transcript.toString(), /tested/);
   assert.ok(clicked.includes('open') && clicked.includes('[aria-label="Copy Passcode To Clipboard"]'));
+  assert.equal(clicked.filter(name => name === 'picture tile').length, 2);
+
+  const sound = zoomSite({ tiles: 0, files: FILES });
+  await zoomPages.fetch(sound.page, 77, listed.rows[0].id, { draft: join(folder, 'draft'), settle: 0 });
+  assert.equal(sound.clicked.filter(name => name === '[data-icon=play-circle]').length, 2);
+});
+
+test('a player that does not open is tried once more', async t => {
+  const { folder } = await temporary(t);
+  const { page } = zoomSite({ files: FILES });
+  const good = page.context();
+  const broken = zoomSite({ video: false }).page.context();
+  let players = 0;
+  const id = (await zoomPages.list(page, 77)).rows[0].id;
+  page.context = () => ({ ...good, waitForEvent: async () => (players += 1) === 1 ? broken.waitForEvent() : good.waitForEvent() });
+  const got = await zoomPages.fetch(page, 77, id, { draft: join(folder, 'draft'), settle: 0 });
+  assert.equal(players, 2);
+  assert.match(got.transcript.toString(), /tested/);
+});
+
+test('keeps where a fetch stopped, and the link when the player was reached', async t => {
+  const { root, folder } = await temporary(t);
+  const run = async setup => {
+    const { page } = zoomSite(setup);
+    const id = (await zoomPages.list(page, 77)).rows[0].id;
+    await fetchRecordings(page, 77, folder, { id, now: () => NOW });
+    return (await loadRecordings(folder)).items[id];
+  };
+  assert.equal((await run({ passcode: '' })).error, 'NO_PASSCODE');
+  const stopped = await run({ video: false });
+  assert.deepEqual([stopped.error, stopped.link], ['NO_PLAYER', 'https://a.zoom.us/rec/play/k']);
+  assert.match(await describeRecordings(root), /Could not be fetched last time\. \(NO_PLAYER\)/);
+  const closed = await run({ button: false });
+  assert.deepEqual([closed.state, closed.error, closed.link], ['no_download', undefined, 'https://a.zoom.us/rec/play/k']);
+
+  // A step that fails with an error of the browser's, whose text can hold a passcode, leaves only the step's name.
+  const { page } = zoomSite();
+  page.context = () => ({ grantPermissions: async () => {},
+    waitForEvent: async () => { throw new Error('secret https://a.zoom.us/rec/play/k?pwd=secret'); } });
+  const id = (await zoomPages.list(page, 77)).rows[0].id;
+  await fetchRecordings(page, 77, folder, { id, now: () => NOW });
+  const kept = await readFile(join(folder, 'recordings.json'), 'utf8');
+  assert.equal(JSON.parse(kept).items[id].error, 'AT_PLAYER');
+  assert.doesNotMatch(kept, /secret/);
 });

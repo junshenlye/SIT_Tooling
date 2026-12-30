@@ -48,11 +48,12 @@ the reading failed or something newly stopped working, and on Mondays to say tha
 Each refresh looks at the Zoom page of every current module and saves the transcripts that are new, up to three per
 module. Then ask Claude *"what should I focus on in Monday's networks lecture?"* and the notes name the minute.
 
-**Not yet tried against the real Zoom pages** since it became part of the server: the tests use made-up ones.
+Tried against the real Zoom pages for listing, the passcode and the player. Every recording tried had downloading switched
+off, so saving a transcript from Zoom has only been tried with made-up pages.
 
 - It only uses Zoom's own **Download** button. Where the host switched it off there is no transcript, and you get the link.
   It asks again after a week.
-- The passcode is copied from the Zoom page, given to Zoom once and not kept. A link is saved without it, so Zoom may ask
+- The passcode is copied from the Zoom page, given to Zoom's player (twice if it did not open) and not kept. A link is saved without it, so Zoom may ask
   for it: it is on the Zoom page in xSiTe.
 - Speakers' names are taken off a transcript as below, and a meeting's topic is cut to its week, kind and numbers.
 - The server never saves video. To keep one on your own computer, sign in there, then run:
