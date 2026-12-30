@@ -11,8 +11,12 @@ are thin. Forum posts name classmates, and `snapshot/` is personal data: read it
   keep it. Do not store the authenticator secret.
 - The only automatic sign-in is `core/autosignin.js`, off by default: one password attempt for an expired session,
   never a code, and anything that needs the user waits for them. A model can trigger it, so do not loosen its limits
-  or add other automatic retries. It runs only for a task that must read xSiTe, never for a status check or on a timer:
-  the owner may be signed in elsewhere.
+  or add other automatic retries. It runs only for a task that must read xSiTe, never for a status check or to keep a
+  session alive: the owner may be signed in elsewhere. What starts a reading: the daily one from the Telegram bot; the
+  same one once when the bot starts, if the last good reading is over a day old or there is none; a local read
+  (overview, search, hints, module, activity) of a reading over a day old, which starts a refresh in the background, at
+  most one an hour and none while one runs (`catchUp`, on in `server/main.js` only); and what the user or a model asks
+  for (refresh, download, forums, a missing file). After logout nothing signs in.
 - Downloaded files are a cache (`core/retention.js`). Never clear a file that is under Saved (`core/shelf.js`), and
   clear nothing if the list of saved files cannot be read.
 - Zoom (`core/zoom.js`, on with `XSITE_ZOOM=1`) uses only the files that Zoom's own Download button gives. Where a host

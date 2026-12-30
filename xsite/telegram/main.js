@@ -43,6 +43,7 @@ try {
 
   const hour = Number(process.env.XSITE_DIGEST_HOUR ?? 8);
   if (hour >= 0 && hour < 24) {
+    bot.catchUp(userId).catch(report);
     (async () => {
       for (;;) {
         // Counted from a minute ahead, so a timer that fires early cannot send it twice.

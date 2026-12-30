@@ -237,6 +237,17 @@ test('an expired session signs in again exactly once', async () => {
   assert.equal(sit.state.passwords, 2);
 });
 
+test('your bookings reuse a page just loaded, and an expired one costs one sign-in and no more', async () => {
+  await call('bookings', {});
+  const pages = sit.state.pages;
+  await call('bookings', {});
+  assert.equal(sit.state.pages, pages, 'no second page load');
+  const before = sit.state.passwords;
+  sit.expireAll();
+  assert.ok((await call('bookings', {})).bookings);
+  assert.equal(sit.state.passwords, before + 1);
+});
+
 test('parallel requests reach RBS one at a time', async () => {
   sit.state.delay = 100;
   const hours = ['09', '10', '11', '12'];

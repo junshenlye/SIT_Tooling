@@ -10,6 +10,7 @@ import { line, readJson, when, write } from './text.js';
 
 const STALE = 36 * 3_600_000; // It refreshes every day, so this means one was missed.
 const WEEK = 7 * 86_400_000;
+const DAY = 86_400_000; // Older than this, it is read again without being asked.
 const ENOUGH = 3; // A list this long does not empty itself in a day.
 const file = root => join(root, '.health.json');
 export const loadHealth = (root = SNAPSHOT_DIR) => readJson(file(root));
@@ -156,11 +157,19 @@ export async function failedRefresh(message, root = SNAPSHOT_DIR, now = Date.now
   await write(file(root), JSON.stringify({ ...before, at: now, failure: message })).catch(() => {});
 }
 
-// One warning line for answers made from an old reading, or ''.
-export async function staleness(root = SNAPSHOT_DIR, now = Date.now()) {
+// Whether the last good reading is over a day old, or there is none.
+export async function readingDue(root = SNAPSHOT_DIR, now = Date.now()) {
   const at = await lastRead(root, now);
-  return at && now - at > STALE ?
-    `NOTE: xSiTe was last read ${when(at)}. This may be out of date: tell the user.\n\n` : '';
+  return !at || now - at > DAY;
+}
+
+// One warning line for answers made from an old reading, or ''. `reading`: a new one is under way.
+export async function staleness(root = SNAPSHOT_DIR, now = Date.now(), reading = false) {
+  const at = await lastRead(root, now);
+  if (!at || now - at <= (reading ? DAY : STALE)) return '';
+  return `NOTE: xSiTe was last read ${when(at)}. ` + (reading ?
+    'It is being read now, which takes some minutes; this answer is from the earlier reading. No need to refresh.' :
+    'This may be out of date: tell the user.') + '\n\n';
 }
 
 export async function healthReport(root = SNAPSHOT_DIR, now = Date.now()) {

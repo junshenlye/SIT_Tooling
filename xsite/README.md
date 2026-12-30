@@ -126,8 +126,10 @@ Off by default, and only for the server (`npm run server`, or `core` in [`deploy
 put `XSITE_AUTO_SIGNIN=1` in the file that holds your password: `.env`, or `deploy/secrets/sit.env` for the service.
 
 It signs in only when a task needs xSiTe: the daily reading, or a refresh, a download, a missing file or a forum reading
-that you or Claude asked for. Nothing watches the session or keeps it alive, checking the status only looks, and search
-and reading use what is already saved. When such a task finds that the saved session has expired:
+that you or Claude asked for. The daily reading is also made up when the bot starts and the last good one is over a day
+old, and reading such old lists (overview, search, exam hints, a module, forum activity) starts one in the background,
+at most once an hour. Nothing watches the session or keeps it alive, and checking the status only looks. Search and
+reading answer from what is already saved. When such a task finds that the saved session has expired:
 
 - The server tries your username and password once. If that is enough, the operation carries on.
 - If SIT wants a code, the server stops there and your bot sends you one message with a **Sign in** button. Tap it

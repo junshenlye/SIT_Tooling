@@ -353,6 +353,21 @@ export function createBot({ telegram, xsite, userId, download, now = Date.now, r
     }
   }
 
+  // A server that was off at the usual hour missed the daily reading, so it is made up once at the start. Only the
+  // question is asked again while the server is not up yet: a reading that fails is left alone.
+  async function catchUp(chat, { tries = 20, wait = () => delay(15_000) } = {}) {
+    for (let asked = 1; ; asked += 1) {
+      try {
+        if (!(await xsite.due({})).due) return;
+        break;
+      } catch (error) {
+        if (error.code !== 'SERVER_UNREACHABLE' || asked >= tries) return report(error);
+        await wait();
+      }
+    }
+    await daily(chat);
+  }
+
   // A message from the server's automatic sign-in. Acknowledged after sending, so it is not lost.
   let noticed;
   async function notices(chat) {
@@ -365,7 +380,7 @@ export function createBot({ telegram, xsite, userId, download, now = Date.now, r
     await xsite.notice({ seen: found.id });
   }
 
-  return { handle, daily, notices };
+  return { handle, daily, catchUp, notices };
 }
 
 // Milliseconds until the next time it is `hour` o'clock in Singapore.
