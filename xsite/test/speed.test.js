@@ -22,8 +22,10 @@ async function ended({ formMs, homeMs, formHost = LOGIN_HOST, renewMs }) {
   let shut;
   const closed = new Promise((_, reject) => { shut = () => reject(new Error('Target page has been closed')); });
   closed.catch(() => {});
+  // Ordinary timers keep the process alive while a wait is pending, as a real browser does. Closing ends them.
+  const timers = new AbortController();
   const after_ = (ms, timeout, then) => Promise.race([closed,
-    delay(Math.min(ms ?? Infinity, timeout), undefined, { ref: false }).then(() => {
+    delay(Math.min(ms ?? Infinity, timeout), undefined, { signal: timers.signal }).then(() => {
       if (!(ms <= timeout)) throw new Error('Timeout');
       then();
     })]);
@@ -42,7 +44,7 @@ async function ended({ formMs, homeMs, formHost = LOGIN_HOST, renewMs }) {
     evaluate: async () => true,
   };
   const context = { addCookies: async () => {}, cookies: async () => [], newPage: async () => page,
-    close: async () => shut() };
+    close: async () => { shut(); timers.abort(); } };
   const started = performance.now();
   const result = await check({ sessionFile, launch: async () => context, renewMs });
   return { state: result.state, ms: performance.now() - started, waits };
