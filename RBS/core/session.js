@@ -1,7 +1,7 @@
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { BLOCK_FILE, BOOKING_PATH, BUNDLED_BROWSER, ORIGIN, RbsError, SESSION_FILE } from '../shared/config.js';
-import { autoSignIn, loadCredentials } from './login.js';
+import { autoSignIn, liftDoubt, loadCredentials } from './login.js';
 import { timed } from '../shared/timing.js';
 
 const HOST = new URL(ORIGIN).hostname;
@@ -121,7 +121,8 @@ export function createSession({ launch = launchContext, prepare, credentials = l
     const state = await timed('start browser', start);
     // Reads taken close together share one page load. Every request still asks RBS live.
     if (reuse && Date.now() - state.openedAt < REUSE_MS && await onBookingPage(state.page)) return state.page;
-    if (!await timed('open booking page', () => openBookingPage(state.page))) {
+    if (await timed('open booking page', () => openBookingPage(state.page))) await liftDoubt(blockFile);
+    else {
       if (!allowLogin) throw new RbsError('LOGIN_REQUIRED', 'You are not signed in to RBS.');
       await state.context.clearCookies();
       const secret = await credentials();

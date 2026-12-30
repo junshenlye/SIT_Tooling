@@ -21,6 +21,23 @@ const text = value => ({ content: [{ type: 'text', text: value }] });
 export const parseUpstreams = value => Object.fromEntries(String(value ?? '').split(',').filter(Boolean)
   .map(entry => [entry.slice(0, entry.indexOf('=')).trim(), entry.slice(entry.indexOf('=') + 1).trim()]));
 
+// What the MCP library adds to every definition and tells a model nothing, while every token of it is read on
+// each conversation. Names of properties, and values such as defaults, are left as they are.
+const SCHEMA_MAPS = new Set(['properties', 'patternProperties', '$defs', 'definitions']);
+const SCHEMA_VALUES = new Set(['default', 'const', 'enum', 'examples', 'required']);
+const noise = (key, value) => key === '$schema' ||
+  (key === 'minimum' && value === Number.MIN_SAFE_INTEGER) || (key === 'maximum' && value === Number.MAX_SAFE_INTEGER);
+
+function lean(schema) {
+  if (Array.isArray(schema)) return schema.map(lean);
+  if (!schema || typeof schema !== 'object') return schema;
+  return Object.fromEntries(Object.entries(schema).filter(([key, value]) => !noise(key, value)).map(([key, value]) =>
+    [key, SCHEMA_VALUES.has(key) ? value : SCHEMA_MAPS.has(key) ?
+      Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, lean(inner)])) : lean(value)]));
+}
+
+export const leanTool = ({ execution, inputSchema, ...tool }) => ({ ...tool, inputSchema: lean(inputSchema) });
+
 async function withUpstream(url, task) {
   const client = new Client({ name: 'sit-hub', version: '0.1.0' });
   await client.connect(new StreamableHTTPClientTransport(new URL(url)), { timeout: 5_000 });
@@ -42,7 +59,7 @@ function mcpServer(upstreams) {
     }
   }));
   server.setRequestHandler(ListToolsRequestSchema, async () =>
-    ({ tools: [CHECK, ...(await listAll()).flatMap(system => system.tools)] }));
+    ({ tools: [CHECK, ...(await listAll()).flatMap(system => system.tools.map(leanTool))] }));
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     if (params.name === 'door_check') {
       const systems = (await listAll()).map(system => `${system.name}: ${system.down ? 'not answering' : 'ready'}`);
