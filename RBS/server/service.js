@@ -83,9 +83,10 @@ export function createService({ session, queue = createQueue(), cacheMs = 30_000
         cache.clear();
       }
     },
+    // Never cached. It sends a request like the searches, so it may reuse a page loaded just before.
     async bookings(input) {
       const { task } = actions.bookings(input);
-      return locked(() => session.run(task));
+      return locked(() => session.run(task, { reuse: true }));
     },
     // signed_in_at older than the request means saved cookies were reused.
     login: () => locked(() => session.run(async () => {

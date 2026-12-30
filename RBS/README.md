@@ -27,7 +27,8 @@ Safeguards:
 - Booking and cancelling are each sent **once** and never retried. Success is shown only when your booking list
   agrees; otherwise you are told to check RBS.
 - A choice that would strand a lone free half hour is refused.
-- A rejected password or an extra verification step blocks further sign-ins until you unlock it.
+- A rejected password blocks further sign-ins until you unlock it. So does what looks like an extra verification step,
+  unless RBS is later seen to be signed in.
 
 ## How it fits together
 
@@ -151,6 +152,10 @@ Booking and cancelling also need a second token. On the server's own machine it 
 
 The server types the password only into `fs.singaporetech.edu.sg`, once per attempt. A rejected password or an
 extra verification step blocks further attempts until `unlock`, run on the server. `logout` does not lift the block.
+
+A very slow sign-in can look like an extra step. If a later request finds RBS signed in without the password, that
+block is lifted, and so is the 15-minute pause after an unfinished attempt. A block for a rejected password, or a block
+file that cannot be read, stays until `unlock`.
 
 `session.json` (in `~/.local/share/sit-rbs/`, or `../deploy/data/rbs/` on the server) keeps RBS cookies so most requests skip sign-in.
 Neither it nor `.env` is encrypted: anything running as that user can read them. Treat both tokens like passwords.
