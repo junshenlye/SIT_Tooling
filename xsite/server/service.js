@@ -20,28 +20,60 @@ import { isTranscript, NOTE } from '../core/transcript.js';
 import { folderFor } from '../core/snapshot.js';
 
 const CODE_WAIT = 3 * 60_000;
+const QUICK = 4 * 60_000; // Less than a client waits, so that it hears why.
+const LONG = 30 * 60_000; // A refresh, a whole module, or a sign-in that waits for a code.
 const SEND_LIMIT = 48 * 1024 * 1024; // Telegram refuses bigger documents from a bot.
 
 export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date.now, patience = 45_000, auto, days = keepDays(),
-  transcripts = process.env.XSITE_TRANSCRIPTS === '1' } = {}) {
+  transcripts = process.env.XSITE_TRANSCRIPTS === '1', quickMs = QUICK, longMs = LONG, graceMs = 15_000,
+  onWedged = () => {} } = {}) {
   const shelf = createShelf(root, now);
   const searches = createSearchLog(root, now);
   // One browser at a time: two would write the saved session and the snapshot over each other.
   let queue = Promise.resolve();
-  const inTurn = task => {
-    const result = queue.then(task);
+  // A job that overruns has its browser closed and is not repeated. One that survives even that is wedged: onWedged
+  // restarts the process, because the next job would run beside it. `inTime` throws once the job has overrun.
+  async function limited(task, ms) {
+    let expired = false;
+    let giveUp;
+    let kill;
+    const inTime = () => {
+      if (expired) throw new XsiteError('TIMEOUT', 'xSiTe took too long and was stopped. Try again later.');
+    };
+    const wedged = new Promise((_, reject) => { giveUp = reject; });
+    const timer = setTimeout(() => {
+      expired = true;
+      void xsite.stop?.().catch(() => {});
+      kill = setTimeout(() => {
+        onWedged();
+        giveUp(new XsiteError('TIMEOUT', 'xSiTe took too long and would not stop.'));
+      }, graceMs);
+    }, ms);
+    try {
+      return await Promise.race([task(inTime), wedged]);
+    } finally {
+      clearTimeout(timer);
+      clearTimeout(kill);
+      inTime();
+    }
+  }
+  const inTurn = (task, ms = quickMs) => {
+    const result = queue.then(() => limited(task, ms));
     queue = result.catch(() => {});
     return result;
   };
 
   // If the session has expired and automatic sign-in is on: sign in, then run the task once more.
-  // Call inside inTurn.
-  async function signedIn(task) {
+  // Call inside inTurn, with its `inTime`.
+  async function signedIn(inTime, task) {
+    inTime();
     try {
       return await task();
     } catch (error) {
       if (!error.expired || !await auto?.enabled()) throw error;
+      inTime();
       await auto.signIn(error.expired.signedInAt);
+      inTime();
       return task();
     }
   }
@@ -62,7 +94,7 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
     }
   }
 
-  const fetchFiles = (folder, ids) => inTurn(() => signedIn(() =>
+  const fetchFiles = (folder, ids) => notDuringRefresh() ?? inTurn(inTime => signedIn(inTime, () =>
     xsite.download({ moduleId: /_(\d+)$/.exec(folder)?.[1], ids, snapshotDir: root })));
 
   // By name, or by the words a person would use. One that was never saved is fetched.
@@ -135,18 +167,20 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
   let last; // How the newest refresh ended.
   function startRefresh() {
     // Each step signs in by itself if it must: running the first ones twice would make new posts look old.
-    running ??= inTurn(async () => {
-      const taken = await signedIn(() => xsite.snapshot({ snapshotDir: root }));
-      const { failed } = await signedIn(() => xsite.allForums({ snapshotDir: root }));
-      const downloads = await signedIn(() => xsite.download({ snapshotDir: root }));
-      const prepared = await signedIn(() => gather(downloads));
+    running ??= inTurn(async inTime => {
+      const taken = await signedIn(inTime, () => xsite.snapshot({ snapshotDir: root }));
+      const { failed } = await signedIn(inTime, () => xsite.allForums({ snapshotDir: root }));
+      const downloads = await signedIn(inTime, () => xsite.download({ snapshotDir: root }));
+      const prepared = await signedIn(inTime, () => gather(downloads));
+      inTime();
       const { problems, fresh } = await checkup({ root, modules: taken?.modules, downloads, failedForums: failed, prepared, now: now(),
         // The files were read, so a failure here is only a lost measurement.
         finding: await tryFinding().catch(error => { console.error(`Search was not tried: ${error.message}`); }) });
+      inTime();
       // Files that stay a day longer are no reason to call the reading failed.
       if (days) await clearOldFiles().catch(error => console.error(`Old files were not cleared: ${error.message}`));
       return { at: now(), problems, fresh };
-    }).then(
+    }, longMs).then(
       done => (last = { state: 'done', ...done }),
       async error => {
         const message = error instanceof XsiteError ? error.message : 'The refresh failed.';
@@ -174,7 +208,7 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
       state.answer = code => { clearTimeout(timer); state.answer = undefined; resolve(code); };
       asked({ state: 'code_needed', message: state.said });
     });
-    state.done = inTurn(() => xsite.login({ askCode, say: text => { state.said = text; } }))
+    state.done = inTurn(() => xsite.login({ askCode, say: text => { state.said = text; } }), longMs)
       .then(async () => {
         await auto?.dismiss().catch(() => {});
         return { state: 'signed_in' };
@@ -349,12 +383,12 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
       const waited = new Promise(resolve => { timer = setTimeout(resolve, patience, { state: 'running' }); });
       return Promise.race([job, waited]).finally(() => clearTimeout(timer));
     },
-    download: async ({ module }) => notDuringRefresh() ?? inTurn(() => signedIn(async () => {
+    download: async ({ module }) => notDuringRefresh() ?? inTurn(inTime => signedIn(inTime, async () => {
       const id = /_(\d+)$/.exec(String(module ?? ''))?.[1]; // A folder name, from /files.
       const done = await xsite.download({ ...(id ? { moduleId: id } : { match: String(module ?? '') }), snapshotDir: root });
       return done.map(({ folder, ...entry }) => entry);
-    })),
-    forums: async ({ module }) => notDuringRefresh() ?? inTurn(() => signedIn(async () =>
+    }), longMs),
+    forums: async ({ module }) => notDuringRefresh() ?? inTurn(inTime => signedIn(inTime, async () =>
       index(await xsite.forums({ match: String(module ?? ''), snapshotDir: root }), 40))),
 
     // For the owner only.

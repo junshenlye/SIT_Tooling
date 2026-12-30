@@ -15,6 +15,8 @@ export const pageGet = (page, pause = 1000) => async path => {
   }, path).catch(() => ({ status: 0, body: null }));
   const answer = await ask();
   if (!passing(answer.status)) return answer;
+  // Nothing more can be read, which must not look like sections that failed one by one.
+  if (page.isClosed?.()) throw new XsiteError('BROWSER_FAILED', 'The browser closed while xSiTe was being read.');
   await delay(pause);
   return ask();
 };

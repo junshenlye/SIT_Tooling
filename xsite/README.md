@@ -81,6 +81,9 @@ Each refresh ends with a checkup, shown in `/xsite` and by the tool `xsite_healt
 A new problem is sent to Telegram once, whoever asked for the refresh, and stays in `/xsite` until it is solved. Answers made from a reading older than
 36 hours start with a note that says so. **No Monday message means that the server itself is down.**
 
+One job uses xSiTe at a time. One that takes over 4 minutes (30 for a refresh, a whole module or a sign-in) is stopped and
+reported as `TIMEOUT`, not repeated. While a refresh runs, anything else that must read xSiTe is told `BUSY` at once.
+
 What it cannot read: videos, and interactive lessons, because opening one marks it as viewed. Search gives their address.
 
 ## Sign in

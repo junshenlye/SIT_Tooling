@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   BLOCK_FILE, BUNDLED_BROWSER, ENV_FILE, HOME_PATH, LOGIN_HOST, ORIGIN, SESSION_FILE, SNAPSHOT_DIR, SSO_PATH, XsiteError,
 } from './config.js';
@@ -20,6 +21,35 @@ export async function launchBrowser({ headless = true } = {}) {
       { channel: 'chrome', headless, chromiumSandbox: true, timeout: 20_000 });
   } catch {
     throw new XsiteError('BROWSER_FAILED', 'Could not start the browser. Check that Chrome is installed.');
+  }
+}
+
+// Playwright puts no time limit on closing, and a browser that will not close must not hold up the answer.
+const shut = context => Promise.race([context.close(), delay(5_000, undefined, { ref: false })]).catch(() => {});
+
+const opened = new Set();
+let stops = 0;
+
+// Ends whatever is running, for a job that takes too long. That job then fails with TIMEOUT.
+export async function stop() {
+  stops += 1;
+  await Promise.all([...opened].map(shut));
+}
+
+async function browse(launch, task) {
+  const round = stops;
+  const inTime = () => {
+    if (stops !== round) throw new XsiteError('TIMEOUT', 'xSiTe took too long and was stopped. Try again later.');
+  };
+  const context = await launch();
+  opened.add(context);
+  try {
+    inTime();
+    return await task(context);
+  } finally {
+    opened.delete(context);
+    await shut(context);
+    inTime(); // Also replaces an answer: one from a browser that was closed halfway is not complete.
   }
 }
 
@@ -63,8 +93,7 @@ export async function login({ show = false, askCode, say, launch = launchBrowser
   envFile = ENV_FILE, sessionFile = SESSION_FILE, blockFile = BLOCK_FILE, ...limits } = {}) {
   const credentials = await loadCredentials(envFile);
   if (!credentials) throw new XsiteError('NOT_CONFIGURED', `Put SIT_USERNAME and SIT_PASSWORD in ${envFile}`);
-  const context = await launch({ headless: !show });
-  try {
+  return browse(() => launch({ headless: !show }), async context => {
     const page = await context.newPage();
     await signIn(page, credentials, {
       askCode: show ? undefined : askCode, say, file: blockFile,
@@ -72,9 +101,7 @@ export async function login({ show = false, askCode, say, launch = launchBrowser
     });
     await save(context, { signedInAt: Date.now() }, sessionFile);
     return { data: await dataAnswers(page) };
-  } finally {
-    await context.close().catch(() => {});
-  }
+  });
 }
 
 // Runs a task on a signed-in xSiTe page. Never sends the password: 'renewed' means the SIT sign-in
@@ -83,8 +110,7 @@ export async function withSession(task, { launch = launchBrowser, sessionFile = 
   const saved = await load(sessionFile);
   if (!saved?.cookies?.length) return { state: 'none' };
   const { cookies, ...times } = saved;
-  const context = await launch();
-  try {
+  return browse(launch, async context => {
     await context.addCookies(cookies);
     const page = await context.newPage();
     let state = 'active';
@@ -99,9 +125,7 @@ export async function withSession(task, { launch = launchBrowser, sessionFile = 
     }
     await save(context, times, sessionFile);
     return { state, ...times, ...await task(page) };
-  } finally {
-    await context.close().catch(() => {});
-  }
+  });
 }
 
 export const check = options => withSession(async page => ({ data: await dataAnswers(page) }), options);

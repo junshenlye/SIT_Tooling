@@ -135,6 +135,7 @@ deploy/sit.sh logs core
 | --- | --- |
 | A bot says to sign in | `/xsite`, or `/book` for rooms |
 | `LOGIN_BLOCKED` (xSiTe) | fix the cause, then `docker exec <name>-core-1 node /app/xsite/cli/xsite.js unlock` |
+| `LOGIN_BLOCKED` (rooms) | fix the cause, then `docker exec <name>-core-1 node /app/RBS/cli/rbs.js unlock` |
 | Claude cannot connect | `deploy/sit.sh logs claude cloudflared`; Managed OAuth on, redirect URI exact |
 | Claude says a system did not answer | `deploy/sit.sh logs claude core` |
 
