@@ -1,6 +1,7 @@
 // One module's forums: read all of it, then show an index of threads or one thread.
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { atMost } from './collect.js';
 import { XsiteError } from './config.js';
 import { line, plain, quote, readJson, when, write } from './text.js';
 
@@ -36,27 +37,31 @@ async function readPosts(get, path, me) {
   return { state: 'failed', posts: [] };
 }
 
-export async function readForums(get, root, moduleId, progress = () => {}, me) {
+export async function readForums(ask, root, moduleId, progress = () => {}, me) {
+  const get = atMost(ask);
   const base = `${root}/${moduleId}/discussions/forums/`;
   const forums = await get(base);
   if (gone(forums.status)) return { state: 'unavailable', topics: [] };
   if (forums.status !== 200 || !Array.isArray(forums.body)) return { state: 'failed', topics: [] };
-  const topics = [];
-  for (const forum of forums.body.filter(forum => !forum.IsHidden)) {
+  const lists = await Promise.all(forums.body.filter(forum => !forum.IsHidden).map(async forum => {
     const path = `${base}${forum.ForumId}/topics/`;
-    const listed = await get(path);
-    if (!gone(listed.status) && (listed.status !== 200 || !Array.isArray(listed.body))) {
-      return { state: 'failed', topics: [] };
-    }
-    for (const topic of (Array.isArray(listed.body) ? listed.body : []).filter(topic => !topic.IsHidden)) {
-      progress(topics.length);
-      topics.push({
-        id: topic.TopicId, forumId: forum.ForumId, forum: forum.Name, title: topic.Name,
-        mustPost: Boolean(topic.MustPostToParticipate || forum.MustPostToParticipate),
-        ...await readPosts(get, `${path}${topic.TopicId}/posts/`, me),
-      });
-    }
+    return { forum, path, listed: await get(path) };
+  }));
+  if (lists.some(({ listed }) => !gone(listed.status) && (listed.status !== 200 || !Array.isArray(listed.body)))) {
+    return { state: 'failed', topics: [] };
   }
+  const wanted = lists.flatMap(({ forum, path, listed }) => (Array.isArray(listed.body) ? listed.body : [])
+    .filter(topic => !topic.IsHidden).map(topic => ({ forum, path, topic })));
+  let done = 0;
+  const topics = await Promise.all(wanted.map(async ({ forum, path, topic }) => {
+    const read = await readPosts(get, `${path}${topic.TopicId}/posts/`, me);
+    progress(done += 1);
+    return {
+      id: topic.TopicId, forumId: forum.ForumId, forum: forum.Name, title: topic.Name,
+      mustPost: Boolean(topic.MustPostToParticipate || forum.MustPostToParticipate),
+      ...read,
+    };
+  }));
   return { state: 'ok', topics };
 }
 

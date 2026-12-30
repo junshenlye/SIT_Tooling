@@ -5,7 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose';
 import { accessVerifier } from '../auth.js';
-import { createHub, parseUpstreams } from '../server.js';
+import { createHub, leanTool, parseUpstreams } from '../server.js';
 import { createServer } from 'node:http';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -68,6 +68,20 @@ test('a signed request sees each system under its own name, and calls reach it',
   assert.equal((await client.callTool({ name: 'xsite_search', arguments: {} })).content[0].text, 'xsite_search');
   assert.equal((await client.callTool({ name: 'rbs_find', arguments: {} })).isError, true);
   assert.equal((await client.callTool({ name: 'nope_x', arguments: {} })).isError, true);
+});
+
+test('tool definitions lose what says nothing, and keep names, defaults and real limits', () => {
+  const big = Number.MAX_SAFE_INTEGER;
+  const whole = { type: 'integer', minimum: -big, maximum: big };
+  const tool = { name: 'a', description: 'd', execution: { taskSupport: 'forbidden' }, inputSchema: {
+    $schema: 'x', type: 'object', required: ['$schema'],
+    properties: { $schema: { type: 'string' }, minimum: whole, execution: { type: 'integer', minimum: 0, maximum: big },
+      list: { type: 'array', maxItems: 3, items: { anyOf: [whole, { type: 'object', default: { $schema: 'kept' } }] } } } } };
+  assert.deepEqual(leanTool(tool), { name: 'a', description: 'd', inputSchema: {
+    type: 'object', required: ['$schema'],
+    properties: { $schema: { type: 'string' }, minimum: { type: 'integer' }, execution: { type: 'integer', minimum: 0 },
+      list: { type: 'array', maxItems: 3, items: { anyOf: [{ type: 'integer' },
+        { type: 'object', default: { $schema: 'kept' } }] } } } } });
 });
 
 test('reads the list of systems from one setting', () => {

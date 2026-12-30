@@ -72,7 +72,8 @@ async function load(file) {
 }
 
 async function open(page, path) {
-  const visit = () => page.goto(ORIGIN + path, { waitUntil: 'load', timeout: 20_000 });
+  // Not `load`: callers only look at the address and then ask for data, so pictures and frames need not arrive.
+  const visit = () => page.goto(ORIGIN + path, { waitUntil: 'domcontentloaded', timeout: 20_000 });
   let response;
   try {
     // Connections to xSiTe sometimes drop once, and loading a page again changes nothing.
@@ -83,6 +84,17 @@ async function open(page, path) {
   if (response?.status() >= 500 || response?.status() === 429) {
     throw new XsiteError('PORTAL_UNAVAILABLE', `SIT returned HTTP ${response.status()}.`);
   }
+}
+
+// Waits until the sign-in that started at SSO_PATH has come back home, or has stopped at the password form, which
+// only `login` may fill in. `ms` bounds both.
+async function renewal(page, ms) {
+  // Both ends are caught: the one that loses fails later, when the page closes.
+  const home = page.waitForURL(url => url.origin === ORIGIN && url.pathname.startsWith(HOME_PATH),
+    { timeout: ms, waitUntil: 'domcontentloaded' }).catch(() => {});
+  const form = page.locator('#passwordInput').waitFor({ state: 'visible', timeout: ms })
+    .then(() => new URL(page.url()).hostname === LOGIN_HOST || home, () => home);
+  await Promise.race([home, form]);
 }
 
 // Whether xSiTe's data interface answers this session, which later features would rely on.
@@ -117,8 +129,7 @@ export async function withSession(task, { launch = launchBrowser, sessionFile = 
     await open(page, HOME_PATH);
     if (!onHome(page)) {
       await open(page, SSO_PATH);
-      await page.waitForURL(url => url.origin === ORIGIN && url.pathname.startsWith(HOME_PATH),
-        { timeout: renewMs }).catch(() => {});
+      await renewal(page, renewMs);
       if (!onHome(page)) return { state: 'expired', ...times };
       state = 'renewed';
       times.renewedAt = Date.now();

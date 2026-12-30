@@ -21,6 +21,22 @@ export const pageGet = (page, pause = 1000) => async path => {
   return ask();
 };
 
+// At most `most` requests in flight, however many are asked for at once. Wrap `get` once, at the outside.
+export function atMost(get, most = 4) {
+  let free = most;
+  const waiting = [];
+  return async path => {
+    if (free) free -= 1;
+    else await new Promise(resolve => waiting.push(resolve));
+    try {
+      return await get(path);
+    } finally {
+      if (waiting.length) waiting.shift()();
+      else free += 1;
+    }
+  };
+}
+
 // A list, whether it comes as an array or as { Objects, Next }. All pages or a failure.
 async function list(get, path) {
   const items = [];
@@ -43,14 +59,13 @@ const section = async (get, path, shape) => {
 
 async function assignments(get, base) {
   const found = await list(get, `${base}/dropbox/folders/`);
-  const items = [];
   let state = found.state;
-  for (const folder of found.items.filter(folder => !folder.IsHidden)) {
+  const items = await Promise.all(found.items.filter(folder => !folder.IsHidden).map(async folder => {
     const mine = await list(get, `${base}/dropbox/folders/${folder.Id}/submissions/mysubmissions/`);
     if (mine.state === 'failed') state = 'failed';
     const known = mine.state === 'ok';
     const feedback = mine.items.map(entry => entry.Feedback).find(Boolean);
-    items.push({
+    return {
       id: folder.Id,
       title: folder.Name,
       due: folder.DueDate ?? null,
@@ -59,8 +74,8 @@ async function assignments(get, base) {
       score: feedback?.Score ?? null,
       feedback: text(feedback?.Feedback),
       instructions: text(folder.CustomInstructions),
-    });
-  }
+    };
+  }));
   return { state, items };
 }
 
@@ -96,7 +111,8 @@ export async function apiRoot(get) {
   return `/d2l/api/le/${le}`;
 }
 
-export async function collect(get, modules, progress = () => {}) {
+export async function collect(ask, modules, progress = () => {}) {
+  const get = atMost(ask);
   const root = await apiRoot(get);
   const due = modules.length ?
     await list(get, `${root}/content/myItems/due/?orgUnitIdsCSV=${modules.map(module => module.id)}`) :
@@ -112,24 +128,31 @@ export async function collect(get, modules, progress = () => {}) {
   for (const module of modules) {
     progress(found.length, modules.length);
     const base = `${root}/${module.id}`;
+    const [announcements, grades, work, quizzes, contents] = await Promise.all([
+      section(get, `${base}/news/`, news => ({
+        id: news.Id, title: news.Title, posted: news.StartDate ?? news.CreatedDate ?? null, body: text(news.Body),
+      })),
+      section(get, `${base}/grades/values/myGradeValues/`, grade => ({
+        id: grade.GradeObjectIdentifier, title: grade.GradeObjectName, grade: grade.DisplayedGrade ?? '',
+        points: grade.PointsNumerator ?? null, outOf: grade.PointsDenominator ?? null,
+        comments: text(grade.Comments),
+      })),
+      assignments(get, base),
+      section(get, `${base}/quizzes/`, quiz => ({
+        id: quiz.QuizId, title: quiz.Name, opens: quiz.StartDate ?? null,
+        due: quiz.DueDate ?? quiz.EndDate ?? null,
+      })),
+      content(get, base),
+    ]);
     found.push({
       id: module.id,
       name: module.name,
       unread: unread(module.id),
       sections: {
-        announcements: await section(get, `${base}/news/`, news => ({
-          id: news.Id, title: news.Title, posted: news.StartDate ?? news.CreatedDate ?? null, body: text(news.Body),
-        })),
-        grades: await section(get, `${base}/grades/values/myGradeValues/`, grade => ({
-          id: grade.GradeObjectIdentifier, title: grade.GradeObjectName, grade: grade.DisplayedGrade ?? '',
-          points: grade.PointsNumerator ?? null, outOf: grade.PointsDenominator ?? null,
-          comments: text(grade.Comments),
-        })),
-        assignments: await assignments(get, base),
-        quizzes: await section(get, `${base}/quizzes/`, quiz => ({
-          id: quiz.QuizId, title: quiz.Name, opens: quiz.StartDate ?? null,
-          due: quiz.DueDate ?? quiz.EndDate ?? null,
-        })),
+        announcements,
+        grades,
+        assignments: work,
+        quizzes,
         due: {
           state: due.state,
           // This list alone gives the module id as text.
@@ -138,7 +161,7 @@ export async function collect(get, modules, progress = () => {}) {
             done: Boolean(item.DateCompleted),
           })),
         },
-        content: await content(get, base),
+        content: contents,
       },
     });
   }
