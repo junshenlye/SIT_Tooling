@@ -65,6 +65,18 @@ export function createMcpServer(api) {
     'and every problem found by the checkup after it.', {}, local, () => api.health({}));
   register('xsite_download', "Saves one module's new documents, slides and code files now (no video). A refresh " +
     'already does this for every module.', { module }, saves, input => api.download(input));
+  register('xsite_recordings', 'Zoom lecture recordings, of one module or all: date, id, whether there is a transcript, ' +
+    'and a link to watch. A transcript is a file for xsite_read_file: its pages are minutes, so read it with pages ' +
+    'like "0-20", then "21-40", to the end. For "what should I focus on?" or "what might I miss?", read all of it, then ' +
+    'give notes that each name a time: what the lecturer stressed, said is tested or due, explained beyond the slides, ' +
+    'or said only in passing. Say that captions mishear words.' + UNTRUSTED,
+    { module: module.optional() }, local, input => api.recordings(input));
+  register('xsite_get_recording', "Looks on Zoom for one module's recordings and saves the transcripts that are new, up " +
+    'to five, or the one with `id`. Needed only when a recording is missing from xsite_recordings or not fetched yet. ' +
+    'It saves no video. Where Zoom offers no download, give the user the link. If it answers "running", list the ' +
+    'recordings again in a few minutes.' + UNTRUSTED,
+    { module, id: z.string().regex(/^[0-9a-f]{8}$/).optional().describe('From xsite_recordings') }, saves,
+    input => api.zoom(input));
   register('xsite_status', 'Whether the saved xSiTe session works, and how the last refresh went. It never signs in: ' +
     '"auto" means that the next task that needs xSiTe will. Not needed before other tools. If sign-in is ' +
     'needed, ask the user to send /xsite to their xSiTe bot; if it is waiting for a code, ask them to finish on ' +

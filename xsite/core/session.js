@@ -9,6 +9,7 @@ import { apiRoot, collect, content, pageGet } from './collect.js';
 import { pageFile, saveFiles } from './download.js';
 import { readForums, writeForums } from './forums.js';
 import { isCurrent, readModules } from './modules.js';
+import { fetchRecordings } from './zoom.js';
 import { folderFor, writeSnapshot } from './snapshot.js';
 
 // xSiTe's own cookies, and the SIT sign-in cookies that may renew them without a code.
@@ -211,6 +212,28 @@ export async function allForums({ snapshotDir = SNAPSHOT_DIR, progress = () => {
       await saveForums(get, root, module, snapshotDir).catch(() => failed.push(module.name));
     }
     return { modules: current.length, failed };
+  }, options);
+}
+
+// The Zoom recordings of current modules, or of the one with `moduleId`: what is listed, and transcripts that are new.
+// Stops starting new ones after `budgetMs`, so that a refresh keeps its time.
+export async function recordings({ moduleId, id, max, video, budgetMs = 10 * 60_000, snapshotDir = SNAPSHOT_DIR, ...options } = {}) {
+  return signedInOnly(async page => {
+    const chosen = (await readModules(page)).filter(module => isCurrent(module) &&
+      (moduleId === undefined || String(module.id) === moduleId));
+    const deadline = Date.now() + budgetMs;
+    const done = [];
+    for (const module of chosen) {
+      const folder = await folderFor(snapshotDir, module);
+      try {
+        done.push({ name: module.name, ...await fetchRecordings(page, module.id, folder, { id, max, video, deadline }) });
+      } catch (error) {
+        // One asked for by the user says what went wrong. Otherwise the module is named and the others are still read.
+        if (moduleId !== undefined && error instanceof XsiteError) throw error;
+        done.push({ name: module.name, state: 'failed', listed: 0, added: 0, unavailable: 0, failed: 0 });
+      }
+    }
+    return done;
   }, options);
 }
 
