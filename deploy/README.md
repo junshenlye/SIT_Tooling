@@ -171,6 +171,40 @@ user). Start the service with `sit.sh`, not `docker compose`. To replace the tok
 file, `deploy/sit.sh up`. Containers hold on to the old file until they are made again. If `data/rbs/book-token` is
 a **folder** (an earlier start without `sit.sh`), run `down`, remove it with `rmdir`, then `up`.
 
+## Deploying another app from Claude (optional)
+
+Off until you turn it on. It lets Claude update **one** other app on this server, one you name here, from anywhere:
+pull its branch and rebuild its containers. It cannot run anything else.
+
+| Tool | Does |
+| --- | --- |
+| `deploy_run` with `dry_run: true` | `git fetch`, then says which commits would come in, whether the folder has changes of its own, and whether the app's compose file is valid. Changes nothing |
+| `deploy_run` | `git pull --ff-only`, then `docker compose up -d --build --remove-orphans` for that app. Returns at once; one run at a time |
+| `deploy_status` | how the last run went, the app's containers, and its last 30 log lines |
+
+**Turn it on.**
+
+1. Clone the app on the server, owned by the same user that runs `sit.sh`, with its compose file at the top, for
+   example in `/srv/apps/myapp`. For a private repository, make a read-only deploy key just for it and put the private
+   half in `deploy/data/deployer/deploy-key` (GitHub: the repository's **Settings > Deploy keys**, write access off),
+   and clone with the `git@github.com:` address.
+2. Fill in `DEPLOY_DIR` (and if you like `DEPLOY_PROJECT`, `DEPLOY_LABEL`) in `secrets/deploy.env`, which `sit.sh`
+   made. `DEPLOY_TOKEN` is already there.
+3. `deploy/sit.sh up`. It builds the small `sit-deployer` image and starts the `deployer` container.
+4. In the connector's tool permissions, set `deploy_run` to **ask every time**.
+5. Ask Claude for a dry run first.
+
+**What it exposes.** The `deployer` container holds the Docker socket, which is the same as root on this machine.
+That is why it is its own container with its own image: it takes requests only from the hub, with `DEPLOY_TOKEN`; the
+folder, project name, branch and commands are fixed in `secrets/deploy.env` and the code, and no request can change
+them. Whoever controls your Claude account can deploy whatever is on that app's branch, so whoever can push to that
+repository can run code on this server through it, as they already could when you pulled by hand. The first
+connection to GitHub trusts its host key and keeps it in `data/deployer/known_hosts`; to check it instead, put
+GitHub's published keys there before the first run.
+
+**Switch it off.** Empty `DEPLOY_DIR`, then `deploy/sit.sh down` and `deploy/sit.sh up` (a plain `up` leaves the old
+`deployer` container running). To cut Claude off at once, remove the connector in claude.ai.
+
 ## If it stops working
 
 ```bash

@@ -24,7 +24,7 @@ set_person() {
 }
 
 setup() {
-  mkdir -p secrets data/rbs data/xsite/snapshot
+  mkdir -p secrets data/rbs data/xsite/snapshot data/deployer
   for name in sit tunnel access rbs-bot; do
     [ -f "secrets/$name.env" ] || cp "secrets/$name.env.example" "secrets/$name.env"
   done
@@ -33,6 +33,9 @@ setup() {
     "$(openssl rand -hex 32)" > secrets/tokens.env
   # Only the router and the two bots get this one: it lets a message pass as coming from you.
   [ -f secrets/router.env ] || printf 'ROUTER_SECRET=%s\n' "$(openssl rand -hex 32)" > secrets/router.env
+  # Lets only the hub ask the deployer to run. The deployer stays off until DEPLOY_DIR is filled in.
+  [ -f secrets/deploy.env ] || { printf 'DEPLOY_TOKEN=%s\n' "$(openssl rand -hex 32)"
+    cat secrets/deploy.env.example; } > secrets/deploy.env
   [ -f data/rbs/book-token ] || openssl rand -hex 32 > data/rbs/book-token
   [ -f data/xsite/owner-token ] || openssl rand -hex 32 > data/xsite/owner-token
   chmod 600 secrets/*.env
@@ -49,7 +52,15 @@ compose() {
   local args=(-p "$name" -f compose.yaml)
   # The bot is started only once its token has been filled in.
   if grep -q '^TELEGRAM_BOT_TOKEN=.' secrets/rbs-bot.env 2>/dev/null; then args+=(--profile bot); fi
-  SIT_UID="$(id -u)" SIT_GID="$(id -g)" docker compose "${args[@]}" "$@"
+  # The deployer is started only once an app's folder has been filled in.
+  local deploy_dir; deploy_dir="$(sed -n 's/^DEPLOY_DIR=//p' secrets/deploy.env 2>/dev/null | tail -1)"
+  if [ -n "$deploy_dir" ]; then
+    [[ "$deploy_dir" =~ ^/[A-Za-z0-9._/-]+$ ]] || { echo "DEPLOY_DIR must be an absolute path, like /srv/apps/myapp"; exit 1; }
+    if [ -d "$deploy_dir/.git" ]; then args+=(--profile deploy)
+    else echo "DEPLOY_DIR ($deploy_dir) is not a git clone, so the deployer is not started."; deploy_dir=""; fi
+  fi
+  DEPLOY_DIR="$deploy_dir" DOCKER_GID="$(stat -c %g /var/run/docker.sock 2>/dev/null || echo 999)" \
+    SIT_UID="$(id -u)" SIT_GID="$(id -g)" docker compose "${args[@]}" "$@"
 }
 
 case "${1:-}" in

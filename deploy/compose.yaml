@@ -5,6 +5,8 @@
 #                unless RBS_MCP_BOOKING is "0" (see README.md)
 #   telegram     what you talk to. It can book when you tap, and pass on a sign-in code. No SIT password
 #   core         signs in to SIT and does the work. The only one with your password
+#   deployer     off unless secrets/deploy.env names an app. Updates and restarts that one app, nothing else. It holds
+#                the Docker socket, so it is the only container that can start containers (see README.md)
 name: sit
 
 x-common: &common
@@ -43,7 +45,7 @@ services:
   claude:
     <<: *app
     command: ["claude"]
-    env_file: [secrets/tokens.env, secrets/access.env]
+    env_file: [secrets/tokens.env, secrets/access.env, secrets/deploy.env]
     environment:
       UPSTREAMS: rbs=http://127.0.0.1:8081/mcp,xsite=http://127.0.0.1:8082/mcp
       METRICS_PORT: "9464" # Not published. The tunnel only reaches 8080.
@@ -70,6 +72,7 @@ services:
       edge:
         aliases: [hub, door-test] # door-test is the name the tunnel route was first made with.
       claude-core: {}
+      claude-deployer: {}
     depends_on: [core]
 
   telegram:
@@ -117,7 +120,29 @@ services:
       - ./data/xsite:/data/xsite
     networks: [claude-core, telegram-core]
 
+  deployer:
+    <<: *common
+    profiles: [deploy] # sit.sh turns this on when DEPLOY_DIR is filled in secrets/deploy.env.
+    build:
+      context: ..
+      dockerfile: deploy/deployer/Dockerfile
+    image: sit-deployer:local
+    # Your user, so pulled files stay yours, plus the group that owns the Docker socket. sit.sh sets both.
+    user: "${SIT_UID:-1000}:${SIT_GID:-1000}"
+    group_add: ["${DOCKER_GID:-999}"]
+    env_file: secrets/deploy.env
+    read_only: true
+    tmpfs: [/tmp]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # The app's folder at the same path as on the server, so its own compose file's relative paths still work.
+      - ${DEPLOY_DIR:-/nonexistent}:${DEPLOY_DIR:-/nonexistent}
+      # An optional read-only deploy key for a private repository, and the GitHub host key it learns.
+      - ./data/deployer:/data/deployer
+    networks: [claude-deployer]
+
 networks:
   edge:
   claude-core:
   telegram-core:
+  claude-deployer:
