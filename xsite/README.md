@@ -53,8 +53,9 @@ off, so saving a transcript from Zoom has only been tried with made-up pages.
 
 - It only uses Zoom's own **Download** button. Where the host switched it off there is no transcript, and you get the link.
   It asks again after a week.
-- The passcode is copied from the Zoom page, given to Zoom's player (twice if it did not open) and not kept. A link is saved without it, so Zoom may ask
-  for it: it is on the Zoom page in xSiTe.
+- The passcode is copied from the Zoom page, given to Zoom's player (twice if it did not open) and never saved or
+  logged. A link is saved without it, so Zoom may ask for it: ask Claude for the passcode, which is read from Zoom then
+  and shown to you with the link. It is then part of that conversation, so don't share a chat that holds one.
 - Speakers' names are taken off a transcript as below, and a meeting's topic is cut to its week, kind and numbers.
 - The server never saves video. To keep one on your own computer, sign in there, then run:
 
@@ -218,6 +219,7 @@ Then ask in plain words: *"What did I miss on the forums?"*, *"Get the INF1001 l
 | `xsite_pin_file` | Put a file under Saved in `/files`, or take it off | only if the file was cleared |
 | `xsite_recordings` | Zoom recordings, their transcripts and links | no |
 | `xsite_get_recording` | Fetch a module's new transcripts now | yes |
+| `xsite_watch_recording` | one recording's watch link and passcode, for you to watch it | no |
 | `xsite_status` | Is the sign-in still good? | yes |
 
 Search and exam hints cover what the last refresh saved. Hints are picked

@@ -236,6 +236,22 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
     return describeRecordings(root, folder);
   }
 
+  // For the user to watch with. The answer goes to the caller only: nothing of it is kept here.
+  async function getPasscode({ module, id }) {
+    if (!zoom) throw new XsiteError('ZOOM_OFF', 'Reading Zoom recordings is switched off on the server.');
+    const folder = await moduleFolder(module);
+    const { items, page } = await loadRecordings(folder);
+    if (!Object.hasOwn(items, String(id))) {
+      throw new XsiteError('NO_SUCH_RECORDING', 'No recording of that module has that id. List the recordings first.');
+    }
+    const { date, link: saved } = items[id];
+    notDuringRefresh();
+    const moduleId = /_(\d+)$/.exec(folder)?.[1];
+    const found = await inTurn(inTime => signedIn(inTime, () => xsite.passcode({ moduleId, id: String(id), link: saved })));
+    return { date, passcode: found.passcode, ...(found.link ? { link: found.link } :
+      { zoomPage: page, note: 'No direct link was found. The recording is on the Zoom page of the module in xSiTe.' }) };
+  }
+
   let signing; // { asked, done, answer, said }
   function startSignIn() {
     let asked;
@@ -427,6 +443,7 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
     // Reading xSiTe.
     due: async () => ({ due: await readingDue(root, now()) }),
     zoom: getRecording,
+    passcode: getPasscode,
     status: () => running || signing || fetching ? Promise.resolve({ state: 'busy', last }) :
       inTurn(async () => ({ ...await status(), last, health: await healthReport(root, now()) })),
     async refresh() {

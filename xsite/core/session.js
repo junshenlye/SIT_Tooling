@@ -9,7 +9,7 @@ import { apiRoot, collect, content, pageGet } from './collect.js';
 import { pageFile, saveFiles } from './download.js';
 import { readForums, writeForums } from './forums.js';
 import { isCurrent, readModules } from './modules.js';
-import { fetchRecordings } from './zoom.js';
+import { fetchRecordings, lookUpPasscode } from './zoom.js';
 import { folderFor, writeSnapshot } from './snapshot.js';
 
 // xSiTe's own cookies, and the SIT sign-in cookies that may renew them without a code.
@@ -223,6 +223,17 @@ export async function allForums({ snapshotDir = SNAPSHOT_DIR, progress = () => {
       await saveForums(get, root, module, snapshotDir).catch(() => failed.push(module.name));
     }
     return { modules: current.length, failed };
+  }, options);
+}
+
+// The watch link and passcode of one recording, read from Zoom now and not saved.
+export async function passcode({ moduleId, id, link, ...options }) {
+  return signedInOnly(async page => {
+    const module = (await readModules(page)).find(module => isCurrent(module) && String(module.id) === moduleId);
+    if (!module) {
+      throw new XsiteError('NOT_CURRENT', 'xSiTe no longer has that module open, so its Zoom page is not read.');
+    }
+    return lookUpPasscode(page, module.id, id, { link });
   }, options);
 }
 

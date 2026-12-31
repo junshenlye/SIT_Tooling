@@ -7,8 +7,8 @@ import { test } from 'node:test';
 import { XsiteError } from '../core/config.js';
 import { pagesOf } from '../core/files.js';
 import { checkup } from '../core/health.js';
-import { describeRecordings, describeRow, fetchRecordings, loadRecordings, playerLink, saveFromPlayer, startOf,
-  zoomAddress, zoomPages } from '../core/zoom.js';
+import { describeRecordings, describeRow, fetchRecordings, loadRecordings, lookUpPasscode, playerLink, saveFromPlayer,
+  startOf, zoomAddress, zoomPages } from '../core/zoom.js';
 import { createService } from '../server/service.js';
 
 const NOW = Date.parse('2026-01-20T00:00:00Z');
@@ -303,4 +303,54 @@ test('keeps where a fetch stopped, and the link when the player was reached', as
   const kept = await readFile(join(folder, 'recordings.json'), 'utf8');
   assert.equal(JSON.parse(kept).items[id].error, 'AT_PLAYER');
   assert.doesNotMatch(kept, /secret/);
+});
+
+test('gives the passcode and link of one recording, and opens the player only without a link', async () => {
+  const { page, clicked } = zoomSite({ button: false });
+  const id = (await zoomPages.list(page, 77)).rows[0].id;
+  assert.deepEqual(await lookUpPasscode(page, 77, id), { passcode: 'fake-code', link: 'https://a.zoom.us/rec/play/k' });
+
+  const known = zoomSite();
+  known.page.context = () => ({ grantPermissions: async () => {},
+    waitForEvent: async () => { throw new Error('the player was opened'); } });
+  assert.deepEqual(await lookUpPasscode(known.page, 77, id, { link: 'https://a.zoom.us/rec/play/kept' }),
+    { passcode: 'fake-code', link: 'https://a.zoom.us/rec/play/kept' });
+  // A player that does not open leaves the passcode, with no link.
+  assert.deepEqual(await lookUpPasscode(known.page, 77, id), { passcode: 'fake-code', link: undefined });
+  assert.equal(clicked.filter(name => name === 'picture tile').length, 2);
+});
+
+test('an error on the way to the passcode says the step and nothing the browser said', async () => {
+  const { page } = zoomSite();
+  const id = (await zoomPages.list(page, 77)).rows[0].id;
+  const [frame] = page.frames();
+  frame.evaluate = async () => { throw new Error('secret-code in the page'); };
+  await assert.rejects(lookUpPasscode(page, 77, id), error => error.code === 'ZOOM_FAILED' &&
+    /passcode/.test(error.message) && !/secret/.test(error.message));
+});
+
+test('the passcode is asked of Zoom each time and never written down', async t => {
+  const { root, folder } = await temporary(t);
+  const before = JSON.stringify({ page: 'https://xsite.example.test/zoom',
+    items: { abcdef12: { date: '2026-01-12', link: 'https://a.zoom.us/rec/play/k' }, '12345678': { date: '2026-01-05' } } });
+  await writeFile(join(folder, 'recordings.json'), before);
+  const asked = [];
+  const service = createService({ root, zoom: true, xsite: { passcode: async input => {
+    asked.push(input);
+    return { passcode: 'made-up-code', link: input.link };
+  } } });
+  const ask = id => service.passcode({ module: 'networks', id });
+  assert.deepEqual(await ask('abcdef12'),
+    { date: '2026-01-12', passcode: 'made-up-code', link: 'https://a.zoom.us/rec/play/k' });
+  const unlinked = await ask('12345678');
+  assert.equal(unlinked.zoomPage, 'https://xsite.example.test/zoom');
+  await ask('abcdef12');
+  assert.deepEqual(asked.map(input => [input.moduleId, input.id]), [['77', 'abcdef12'], ['77', '12345678'], ['77', 'abcdef12']]);
+  await assert.rejects(ask('00000000'), { code: 'NO_SUCH_RECORDING' });
+  await assert.rejects(ask('toString'), { code: 'NO_SUCH_RECORDING' });
+  assert.equal(await readFile(join(folder, 'recordings.json'), 'utf8'), before);
+  assert.deepEqual(await readdir(folder), ['recordings.json']);
+  assert.doesNotMatch(await service.recordings({}) + await service.health({}), /made-up-code/);
+  await assert.rejects(createService({ root, zoom: false, xsite: {} }).passcode({ module: 'networks', id: 'abcdef12' }),
+    { code: 'ZOOM_OFF' });
 });

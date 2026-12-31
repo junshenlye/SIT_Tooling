@@ -217,7 +217,7 @@ test('no tool of the model needs a route that is for the owner', async t => {
   t.after(() => client.close());
   const { tools } = await client.listTools();
   for (const { name } of tools) {
-    const { content } = await client.callTool({ name, arguments: { module: '1103', file: FILE, query: 'zebras', thread: 1 } });
+    const { content } = await client.callTool({ name, arguments: { module: '1103', file: FILE, query: 'zebras', thread: 1, id: '00000000' } });
     assert.doesNotMatch(content[0].text, /OWNER_ONLY|NOT_FOUND|UNAUTHORIZED|FAILED|Quill|Invalid/, name);
   }
   assert.equal(routes.size, tools.length);

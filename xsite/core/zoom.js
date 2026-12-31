@@ -1,5 +1,6 @@
 // Zoom cloud recordings of a module, through the Zoom page inside xSiTe and Zoom's own Download button. Where Zoom
-// offers no download, only the link is kept. A recording's passcode is copied, given to Zoom's player, and never kept or printed.
+// offers no download, only the link is kept. A recording's passcode is copied, given to Zoom's
+// player or to the user who asked for it, and never kept or logged.
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, rm, stat, statfs } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
@@ -65,9 +66,8 @@ export function playerLink(address) {
   return /^\/rec\/(play|share)\//.test(url.pathname) ? url.origin + url.pathname : undefined;
 }
 
-// The player page: passcode, then what its Download button hands over. A transcript is always kept, the video only
-// when asked for, and anything else (such as the chat) never.
-export async function saveFromPlayer(player, passcode, { draft, videos, settle = 15_000, wait = WAIT }) {
+// Gives the player page the passcode and waits for it to open. Answers how to wait for something on it.
+async function enterPlayer(player, passcode, wait = WAIT) {
   const appears = (locator, state = 'visible') => locator.waitFor({ state, timeout: wait }).then(() => true, () => false);
   const field = player.locator('#passcode');
   if (await appears(field)) {
@@ -78,6 +78,13 @@ export async function saveFromPlayer(player, passcode, { draft, videos, settle =
   if (!await appears(player.locator('video, audio').first(), 'attached')) {
     throw new XsiteError('NO_PLAYER', 'The Zoom player did not open.');
   }
+  return appears;
+}
+
+// The player page: passcode, then what its Download button hands over. A transcript is always kept, the video only
+// when asked for, and anything else (such as the chat) never.
+export async function saveFromPlayer(player, passcode, { draft, videos, settle = 15_000, wait = WAIT }) {
+  const appears = await enterPlayer(player, passcode, wait);
   // Not the "Download Center" and "Download the Zoom app" links of Zoom's own menus.
   const name = /^\s*download(?!\s+(center|the zoom))/i;
   const button = player.getByRole('button', { name }).or(player.getByRole('link', { name })).first();
@@ -149,36 +156,53 @@ async function playTile(frame) {
   return await video.count() ? video : frame.locator('[data-icon=play-circle]').first();
 }
 
+const zoomFrame = page => page.frames().find(found => found.url().startsWith('https://applications.zoom.us/'));
+
+// From the list to one recording's page, and its passcode through Zoom's own copy button.
+async function copyPasscode(page, ou, id, at) {
+  at.step = 'list';
+  const { frame } = await openList(page, ou) ?? {};
+  let row;
+  if (frame) for await (const entry of rowsOf(page, frame)) if (entry.id === id) { row = entry.row; break; }
+  if (!row) throw new XsiteError('NO_SUCH_RECORDING', 'Zoom no longer lists that recording.');
+  at.step = 'recording';
+  await row.locator('span').first().click();
+
+  // The first click on a tile reloads the page with a passcode row; the next one opens the player.
+  await (await playTile(zoomFrame(page))).click({ force: true, timeout: WAIT });
+  at.step = 'passcode';
+  await zoomFrame(page).locator('[aria-label="Copy Passcode To Clipboard"]').first().click({ timeout: WAIT });
+  const passcode = await zoomFrame(page).evaluate(() => navigator.clipboard.readText());
+  await zoomFrame(page).evaluate(() => navigator.clipboard.writeText(''));
+  if (!passcode) throw new XsiteError('NO_PASSCODE', 'Could not copy the passcode from the recording page.');
+  return passcode;
+}
+
+// Runs `task` on the player that the recording's tile opens, once it is sure that this is Zoom.
+async function inPlayer(page, at, task) {
+  at.step = 'player';
+  const popup = page.context().waitForEvent('page', { timeout: WAIT });
+  popup.catch(() => {}); // If the click fails, nothing else would be waiting for this.
+  await (await playTile(zoomFrame(page))).click({ force: true });
+  const player = await popup;
+  try {
+    await player.waitForURL(/zoom\.us/, { timeout: WAIT });
+    playerLink(player.url()); // Before the passcode goes anywhere: this has to be Zoom.
+    return await task(player);
+  } finally {
+    await player.close().catch(() => {});
+  }
+}
+
 // From the list to one recording's player, then its files. An error says at which step it happened, as one of the
 // fixed words below, since its own text can hold a passcode or a link.
 async function fetchOne(page, ou, id, options) {
-  let step = 'list';
+  const at = {};
   let link;
   try {
-    const { frame } = await openList(page, ou) ?? {};
-    let row;
-    if (frame) for await (const entry of rowsOf(page, frame)) if (entry.id === id) { row = entry.row; break; }
-    if (!row) throw new XsiteError('NO_SUCH_RECORDING', 'Zoom no longer lists that recording.');
-    step = 'recording';
-    await row.locator('span').first().click();
-
-    // The first click on a tile reloads the page with a passcode row; the next one opens the player.
-    const zoom = () => page.frames().find(found => found.url().startsWith('https://applications.zoom.us/'));
-    await (await playTile(zoom())).click({ force: true, timeout: WAIT });
-    step = 'passcode';
-    await zoom().locator('[aria-label="Copy Passcode To Clipboard"]').first().click({ timeout: WAIT });
-    const passcode = await zoom().evaluate(() => navigator.clipboard.readText());
-    await zoom().evaluate(() => navigator.clipboard.writeText(''));
-    if (!passcode) throw new XsiteError('NO_PASSCODE', 'Could not copy the passcode from the recording page.');
-    step = 'player';
-    const popup = page.context().waitForEvent('page', { timeout: WAIT });
-    popup.catch(() => {}); // If the click fails, nothing else would be waiting for this.
-    await (await playTile(zoom())).click({ force: true });
-    const player = await popup;
-    try {
-      await player.waitForURL(/zoom\.us/, { timeout: WAIT });
-      playerLink(player.url()); // Before the passcode goes anywhere: this has to be Zoom.
-      step = 'files';
+    const passcode = await copyPasscode(page, ou, id, at);
+    return await inPlayer(page, at, async player => {
+      at.step = 'files';
       try {
         const saved = await saveFromPlayer(player, passcode, options);
         return { link: playerLink(player.url()), ...saved };
@@ -186,13 +210,30 @@ async function fetchOne(page, ou, id, options) {
         // Read last: Zoom opens on a passcode page and moves to the recording's own address after it.
         link = playerLink(player.url());
       }
-    } finally {
-      await player.close().catch(() => {});
-    }
+    });
   } catch (error) {
-    error.step = step;
+    error.step = at.step;
     if (link) error.link = link;
     throw error;
+  }
+}
+
+// One recording's watch link and passcode, for the user to watch it. Nothing is written anywhere. The player is
+// opened only where no link is known yet, and one that does not open leaves the passcode without a link.
+export async function lookUpPasscode(page, ou, id, { link } = {}) {
+  const at = {};
+  try {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    const passcode = await copyPasscode(page, ou, id, at);
+    link ??= await inPlayer(page, at, async player => {
+      await enterPlayer(player, passcode);
+      return playerLink(player.url());
+    }).catch(() => undefined);
+    return { passcode, link };
+  } catch (error) {
+    if (error instanceof XsiteError) throw error;
+    // The browser's own text is not passed on, since it can hold the passcode.
+    throw new XsiteError('ZOOM_FAILED', `Zoom did not give the passcode (stopped at: ${at.step}). Try again.`);
   }
 }
 
@@ -208,8 +249,7 @@ export const zoomPages = {
     for await (const { row, ...entry } of rowsOf(page, opened.frame)) rows.push(entry);
     return { address: opened.address, rows };
   },
-  // Zoom sometimes answers "This recording does not exist" for one that plays on the next try, so a player that did
-  // not open is tried once more from the start.
+  // A player that did not open is tried once more from the start: Zoom does not always answer alike.
   fetch: (...all) => fetchOne(...all).catch(error => {
     if (error.code !== 'NO_PLAYER') throw error;
     return fetchOne(...all);
