@@ -1,0 +1,5 @@
+# The build reads from the repository root, so allow in only the deployer's own code. Never secrets or data.
+*
+!deploy/deployer/package.json
+!deploy/deployer/deployer.js
+!deploy/deployer/main.js
