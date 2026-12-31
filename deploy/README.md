@@ -21,7 +21,7 @@ One Claude connector carries both systems. No port is opened on your network.
 | --- | --- |
 | "What do I have to do?", read a lab sheet, get help with it | Claude |
 | "What did I miss on the forums?" | Claude |
-| "What should I focus on in that lecture?" (Zoom transcripts) | Claude |
+| Watch a Zoom lecture: its link and passcode | Claude |
 | Sign in to xSiTe or read it again | Telegram: `/xsite` |
 | Get a file on your phone | Telegram: `/files` |
 | Find a room | Claude or the RBS bot |

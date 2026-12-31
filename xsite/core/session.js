@@ -9,7 +9,7 @@ import { apiRoot, collect, content, pageGet } from './collect.js';
 import { pageFile, saveFiles } from './download.js';
 import { readForums, writeForums } from './forums.js';
 import { isCurrent, readModules } from './modules.js';
-import { fetchRecordings } from './zoom.js';
+import { listRecordings, watchRecording } from './zoom.js';
 import { folderFor, writeSnapshot } from './snapshot.js';
 
 // xSiTe's own cookies, and the SIT sign-in cookies that may renew them without a code.
@@ -226,26 +226,20 @@ export async function allForums({ snapshotDir = SNAPSHOT_DIR, progress = () => {
   }, options);
 }
 
-// The Zoom recordings of current modules, or of the one with `moduleId`: what is listed, and transcripts that are new.
-// Stops starting new ones after `budgetMs`, so that a refresh keeps its time.
-export async function recordings({ moduleId, id, max, video, budgetMs = 10 * 60_000, snapshotDir = SNAPSHOT_DIR, ...options } = {}) {
+// A task on the Zoom page of one current module.
+async function onZoom(moduleId, options, task) {
   return signedInOnly(async page => {
-    const chosen = (await readModules(page)).filter(module => isCurrent(module) &&
-      (moduleId === undefined || String(module.id) === moduleId));
-    const deadline = Date.now() + budgetMs;
-    const done = [];
-    for (const module of chosen) {
-      const folder = await folderFor(snapshotDir, module);
-      try {
-        done.push({ name: module.name, ...await fetchRecordings(page, module.id, folder, { id, max, video, deadline }) });
-      } catch (error) {
-        // One asked for by the user says what went wrong. Otherwise the module is named and the others are still read.
-        if (moduleId !== undefined && error instanceof XsiteError) throw error;
-        done.push({ name: module.name, state: 'failed', listed: 0, added: 0, unavailable: 0, failed: 0 });
-      }
+    const module = (await readModules(page)).find(module => isCurrent(module) && String(module.id) === moduleId);
+    if (!module) {
+      throw new XsiteError('NOT_CURRENT', 'xSiTe no longer has that module open, so its Zoom page is not read.');
     }
-    return done;
-  }, options);
+    return { value: await task(page, module.id) };
+  }, options).then(found => found.value);
 }
+
+export const recordings = ({ moduleId, ...options }) => onZoom(moduleId, options, listRecordings);
+// The watch link and passcode of one recording, read from Zoom now and not saved.
+export const watch = ({ moduleId, id, ...options }) =>
+  onZoom(moduleId, options, (page, ou) => watchRecording(page, ou, id));
 
 export const signOut = ({ sessionFile = SESSION_FILE } = {}) => rm(sessionFile, { force: true });
