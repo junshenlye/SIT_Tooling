@@ -8,7 +8,7 @@ from Telegram. It only reads xSiTe.
 | `core/` | sign-in, reading xSiTe, the snapshot, file text, the file cache |
 | `server/` | owns the browser and the saved session; everything goes through `service.js` |
 | `client/` | how the other layers reach the server |
-| `mcp/` | tools for a model: read, fetch Zoom transcripts, and put files under Saved; never sign in or post |
+| `mcp/` | tools for a model: read, and put files under Saved; never sign in or post |
 | `telegram/` | your controls: `/files` and `/xsite`, the sign-in code, the daily reading |
 | `cli/` | the same reading from a terminal |
 
@@ -45,29 +45,16 @@ the reading failed or something newly stopped working, and on Mondays to say tha
 
 ### Zoom lecture recordings
 
-Each refresh looks at the Zoom page of every current module and saves the transcripts that are new, up to three per
-module. Then ask Claude *"what should I focus on in Monday's networks lecture?"* and the notes name the minute.
+Ask Claude *"show me last week's networks lecture"*. It lists what Zoom has and gives you one recording's watch link and
+passcode. This is for Claude only: Telegram has no command for it.
 
-Tried against the real Zoom pages for listing, the passcode and the player. Every recording tried had downloading switched
-off, so saving a transcript from Zoom has only been tried with made-up pages.
-
-- It only uses Zoom's own **Download** button. Where the host switched it off there is no transcript, and you get the link.
-  It asks again after a week.
-- The passcode is copied from the Zoom page, given to Zoom's player (twice if it did not open) and never saved or
-  logged. A link is saved without it, so Zoom may ask for it: ask Claude for the passcode, which is read from Zoom then
-  and shown to you with the link. It is then part of that conversation, so don't share a chat that holds one.
-- Speakers' names are taken off a transcript as below, and a meeting's topic is cut to its week, kind and numbers.
-- The server never saves video. To keep one on your own computer, sign in there, then run:
-
-      node cli/xsite.js snapshot
-      node cli/xsite.js recordings INF1001               # list them, and save new transcripts
-      node cli/xsite.js recordings INF1001 --video <id>  # also that video, if Zoom offers it
-
+- Zoom is read when you ask. Nothing is downloaded, and no link or passcode is saved or logged.
+- The link and passcode are part of that conversation, so don't share a chat that holds them.
+- The passcode comes from Zoom's own **Copy Passcode** button. If no link can be read, you get the module's Zoom page.
+- A meeting's topic is cut to its week, kind and numbers, since it often holds a person's name.
 - Only the "Cloud Recordings" list is read, up to ten pages, and of a recording in several parts only the first.
-- On with `XSITE_ZOOM=1` (set in [`deploy/compose.yaml`](../deploy/compose.yaml)); `"0"` switches it off.
-- A transcript holds other people's words. What Claude reads of it is sent to Claude. Use it for your own study.
 
-### Experiment: sending your own transcripts
+### Experiment: lecture transcripts
 
 Off by default. It has only been tried with made-up transcripts, not with a real one from Zoom or Teams. To switch it on, set
 `XSITE_TRANSCRIPTS` to `"1"` in [`deploy/compose.yaml`](../deploy/compose.yaml) and run `deploy/sit.sh up`. Without `deploy/`,
@@ -108,7 +95,7 @@ A new problem is sent to Telegram once, whoever asked for the refresh, and stays
 One job uses xSiTe at a time. One that takes over 4 minutes (30 for a refresh, a whole module or a sign-in) is stopped and
 reported as `TIMEOUT`, not repeated. While a refresh runs, anything else that must read xSiTe is told `BUSY` at once.
 
-What it cannot read: video pictures and sound, and interactive lessons, because opening one marks it as viewed. Search gives their address.
+What it cannot read: videos, and interactive lessons, because opening one marks it as viewed. Search gives their address.
 
 ## Sign in
 
@@ -176,8 +163,6 @@ counts per module without reading any posts.
     node cli/xsite.js download networks   # modules whose name or code contains "networks"
     node cli/xsite.js download            # every current module
 
-Zoom recordings are not content files: see [Zoom lecture recordings](#zoom-lecture-recordings).
-
 Saves content files into each module's `snapshot/<module>/files/`: documents, slides, web pages and code, not
 video or audio, nothing over 100 MB, and not links, SCORM lessons or `ContentService` items. Files already saved
 are skipped. A changed file is saved as a new copy, so your own notes are never overwritten. These files come
@@ -217,9 +202,8 @@ Then ask in plain words: *"What did I miss on the forums?"*, *"Get the INF1001 l
 | `xsite_forums` | Read one module's forums, list threads | yes |
 | `xsite_thread` | One thread with its replies | no |
 | `xsite_pin_file` | Put a file under Saved in `/files`, or take it off | only if the file was cleared |
-| `xsite_recordings` | Zoom recordings, their transcripts and links | no |
-| `xsite_get_recording` | Fetch a module's new transcripts now | yes |
-| `xsite_watch_recording` | one recording's watch link and passcode, for you to watch it | no |
+| `xsite_recordings` | One module's Zoom recordings | yes |
+| `xsite_watch_recording` | One recording's watch link and passcode | yes |
 | `xsite_status` | Is the sign-in still good? | yes |
 
 Search and exam hints cover what the last refresh saved. Hints are picked
@@ -232,8 +216,8 @@ including your marks, is sent to that model.
 
 ### The study skill
 
-[`skills/study`](skills/study/SKILL.md) tells Claude how to use these tools as a coach: say *"quiz me on week 5"*,
-*"what did I miss in the last lecture"* or *"help me start the project"*. It needs the tools above, and does not write graded work for you.
+[`skills/study`](skills/study/SKILL.md) tells Claude how to use these tools as a coach: say *"quiz me on week 5"*
+or *"help me start the project"*. It needs the tools above, and does not write graded work for you.
 
 **Claude app, phone included.** Add the connector first ([`deploy/`](../deploy/README.md)). Then, on a computer:
 

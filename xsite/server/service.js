@@ -18,7 +18,6 @@ import { trimesters } from '../core/catalog.js';
 import { createShelf } from '../core/shelf.js';
 import { isTranscript, NOTE } from '../core/transcript.js';
 import { folderFor } from '../core/snapshot.js';
-import { describeRecordings, loadRecordings } from '../core/zoom.js';
 
 const CODE_WAIT = 3 * 60_000;
 const QUICK = 4 * 60_000; // Less than a client waits, so that it hears why.
@@ -27,7 +26,7 @@ const CATCH_UP_GAP = 60 * 60_000; // Between readings that nobody asked for.
 const SEND_LIMIT = 48 * 1024 * 1024; // Telegram refuses bigger documents from a bot.
 
 export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date.now, patience = 45_000, auto, days = keepDays(),
-  transcripts = process.env.XSITE_TRANSCRIPTS === '1', zoom = process.env.XSITE_ZOOM === '1', quickMs = QUICK, longMs = LONG, graceMs = 15_000,
+  transcripts = process.env.XSITE_TRANSCRIPTS === '1', quickMs = QUICK, longMs = LONG, graceMs = 15_000,
   onWedged = () => {}, catchUp = false } = {}) {
   const shelf = createShelf(root, now);
   const searches = createSearchLog(root, now);
@@ -175,14 +174,9 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
       const taken = await signedIn(inTime, () => xsite.snapshot({ snapshotDir: root }));
       const { failed } = await signedIn(inTime, () => xsite.allForums({ snapshotDir: root }));
       const downloads = await signedIn(inTime, () => xsite.download({ snapshotDir: root }));
-      // Before the text is taken out, so that new transcripts can be searched. Failing here loses nothing else.
-      const recordings = !zoom ? [] : await signedIn(inTime, () => xsite.recordings({ snapshotDir: root })).catch(error => {
-        console.error(`Zoom recordings were not read: ${error.code ?? 'FAILED'}`);
-        return [{ name: 'All modules', state: 'failed' }];
-      });
       const prepared = await signedIn(inTime, () => gather(downloads));
       inTime();
-      const { problems, fresh } = await checkup({ root, modules: taken?.modules, downloads, failedForums: failed, prepared, recordings, now: now(),
+      const { problems, fresh } = await checkup({ root, modules: taken?.modules, downloads, failedForums: failed, prepared, now: now(),
         // The files were read, so a failure here is only a lost measurement.
         finding: await tryFinding().catch(error => { console.error(`Search was not tried: ${error.message}`); }) });
       inTime();
@@ -203,53 +197,22 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
 
   // Waiting for a whole refresh would take longer than a caller waits.
   function notDuringRefresh() {
-    if (running || fetching) throw new XsiteError('BUSY', 'xSiTe is being read right now, new files and forums included. Try again in a minute.');
+    if (running) throw new XsiteError('BUSY', 'xSiTe is being read right now, new files and forums included. Try again in a minute.');
   }
 
-  let fetching; // { key, job } while Zoom is being read for a caller.
-  let fetchFailed; // Why the newest one failed, for a caller that did not wait.
-  async function getRecording({ module, id }) {
-    if (!zoom) throw new XsiteError('ZOOM_OFF', 'Reading Zoom recordings is switched off on the server.');
+  // Zoom is read when asked, and nothing of what it gives is kept here: it goes to the caller only.
+  async function onZoom(module, task) {
     const folder = await moduleFolder(module);
-    const key = `${folder} ${id ?? ''}`;
-    if (fetching?.key !== key) {
-      if (id !== undefined) { // A transcript that is already here needs neither xSiTe nor a sign-in.
-        const file = (await loadRecordings(folder)).items[id]?.file;
-        if (file && (await listFiles(folder)).includes(file)) return { state: 'done', file };
-      }
-      notDuringRefresh();
-      const moduleId = /_(\d+)$/.exec(folder)?.[1];
-      fetchFailed = undefined;
-      const job = inTurn(inTime => signedIn(inTime, () =>
-        xsite.recordings({ moduleId, id: id === undefined ? undefined : String(id), max: 5, snapshotDir: root })), longMs)
-        .finally(() => { fetching = undefined; });
-      job.catch(error => { fetchFailed = error instanceof XsiteError ? error.message : 'Reading Zoom failed.'; });
-      fetching = { key, job };
-    }
-    let timer;
-    const waited = new Promise(resolve => { timer = setTimeout(resolve, patience); });
-    const done = await Promise.race([fetching.job, waited]).finally(() => clearTimeout(timer));
-    if (!done) return { state: 'running', message: 'Still reading Zoom. List the recordings again in a few minutes.' };
-    if (!done.length) throw new XsiteError('NOT_CURRENT', 'xSiTe no longer has that module open, so its Zoom page is not read.');
-    if (done[0].state === 'failed') throw new XsiteError('ZOOM_FAILED', 'The Zoom page of that module could not be read.');
-    if (done[0].state === 'none') return 'xSiTe shows no Zoom recordings for that module.';
-    return describeRecordings(root, folder);
-  }
-
-  // For the user to watch with. The answer goes to the caller only: nothing of it is kept here.
-  async function getPasscode({ module, id }) {
-    if (!zoom) throw new XsiteError('ZOOM_OFF', 'Reading Zoom recordings is switched off on the server.');
-    const folder = await moduleFolder(module);
-    const { items, page } = await loadRecordings(folder);
-    if (!Object.hasOwn(items, String(id))) {
-      throw new XsiteError('NO_SUCH_RECORDING', 'No recording of that module has that id. List the recordings first.');
-    }
-    const { date, link: saved } = items[id];
     notDuringRefresh();
     const moduleId = /_(\d+)$/.exec(folder)?.[1];
-    const found = await inTurn(inTime => signedIn(inTime, () => xsite.passcode({ moduleId, id: String(id), link: saved })));
-    return { date, passcode: found.passcode, ...(found.link ? { link: found.link } :
-      { zoomPage: page, note: 'No direct link was found. The recording is on the Zoom page of the module in xSiTe.' }) };
+    return inTurn(inTime => signedIn(inTime, () => task(moduleId)));
+  }
+
+  async function listZoom({ module }) {
+    const listed = await onZoom(module, moduleId => xsite.recordings({ moduleId }));
+    if (!listed?.length) return 'xSiTe shows no Zoom recordings for that module.';
+    return ['# Zoom recordings', ...listed.map(({ id, date, label }) =>
+      `- id ${id} · ${date || 'no date'}${label ? ` · ${label}` : ''}`)].join('\n');
   }
 
   let signing; // { asked, done, answer, said }
@@ -437,14 +400,12 @@ export function createService({ xsite = session, root = SNAPSHOT_DIR, now = Date
       return { name, data: (await readFile(path)).toString('base64') };
     },
 
-    recordings: async ({ module }) => dated(describeRecordings(root, module ? await moduleFolder(module) : undefined)
-      .then(text => fetchFailed ? `${text}\n\nThe last fetch failed: ${fetchFailed}` : text)),
 
     // Reading xSiTe.
     due: async () => ({ due: await readingDue(root, now()) }),
-    zoom: getRecording,
-    passcode: getPasscode,
-    status: () => running || signing || fetching ? Promise.resolve({ state: 'busy', last }) :
+    recordings: listZoom,
+    watch: async ({ module, id }) => onZoom(module, moduleId => xsite.watch({ moduleId, id: String(id) })),
+    status: () => running || signing ? Promise.resolve({ state: 'busy', last }) :
       inTurn(async () => ({ ...await status(), last, health: await healthReport(root, now()) })),
     async refresh() {
       const job = startRefresh();

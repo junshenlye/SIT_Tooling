@@ -208,7 +208,8 @@ test('no tool of the model needs a route that is for the owner', async t => {
     ['grades', 'assignments', 'quizzes', 'due', 'announcements', 'content'].map(section => [section, { state: 'ok', items: [] }])) }));
   await add('1103 week 5 lecture');
   const { model } = await serve(t, createService({ root, transcripts: true, xsite: { check: async () => ({ state: 'active' }), snapshot: async () => ({}), allForums: async () => ({ failed: [] }),
-    download: async () => [], forums: async () => ({ state: 'ok', name: 'x', topics: [] }) } }));
+    download: async () => [], forums: async () => ({ state: 'ok', name: 'x', topics: [] }), recordings: async () => [],
+    watch: async () => ({ passcode: 'x', link: 'x' }) } }));
   const routes = new Set();
   const client = new Client({ name: 'test', version: '1' });
   const [one, two] = InMemoryTransport.createLinkedPair();
